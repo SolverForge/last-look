@@ -7,6 +7,7 @@ touch dist/.gdignore
 GODOT_BIN="$godot" ./play --headless --quit-after 10
 mkdir -p dist/last-look/notices
 "$godot" --headless --path . --export-release Linux "$PWD/dist/last-look/LastLook"
+mkdir -p dist/last-look-win
 cp LICENSE LICENSE-Grim-Delver dist/last-look/notices/
 cp assets/kenney/License.txt dist/last-look/notices/Kenney.txt
 cp assets/lucide/LICENSE dist/last-look/notices/Lucide.txt

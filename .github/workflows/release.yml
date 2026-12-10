@@ -67,9 +67,10 @@ jobs:
           curl -fsSL -o .cache/godot/godot.zip "https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_win64.exe.zip"
           unzip -q -o .cache/godot/godot.zip -d .cache/godot
           curl -fsSL -o .cache/godot/templates.tpz "https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_export_templates.tpz"
-          mkdir -p "$LOCALAPPDATA/Godot/export_templates"
-          unzip -q -o .cache/godot/templates.tpz -d "$LOCALAPPDATA/Godot/export_templates"
-          mv "$LOCALAPPDATA/Godot/export_templates/templates" "$LOCALAPPDATA/Godot/export_templates/${GODOT_VERSION/-stable/.stable}"
+          roaming=$(cygpath -u "$APPDATA")
+          mkdir -p "$roaming/Godot/export_templates"
+          unzip -q -o .cache/godot/templates.tpz -d "$roaming/Godot/export_templates"
+          mv "$roaming/Godot/export_templates/templates" "$roaming/Godot/export_templates/${GODOT_VERSION/-stable/.stable}"
       - name: Export the Windows build
         shell: bash
         run: |
