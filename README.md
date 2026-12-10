@@ -1,8 +1,10 @@
 # Last Look
 
+<img src="assets/mascot/mascot.png" width="220" align="right" alt="The Last Look watchman: a museum guard whose face is the gold coin you throw">
+
 Cordelia is in a museum after hours. Two jewels, two guarded doors, ten coins. The night watch is planned by SolverForge, and the only way in is to make it plan the door open.
 
-![Cordelia draws the west guard away from the emerald](artifacts/practice-heist.png)
+![Seed Round: Cordelia works the main hall while the watch holds its posts](artifacts/practice-heist.png)
 
 ## What SolverForge decides
 
@@ -22,11 +24,13 @@ Run `./play` with Godot 4.7 and Rust installed, or launch `LastLook` from the ex
 
 **Shift toggles stealth.** Running is faster. Your heels echo on the marble, nearby guards turn toward the last step they actually heard, and the faint area around each guard shows where they can spot a runner even outside their cone. Walls block sight and footfall alerts. Sneaking quiets Cordelia’s steps and removes that near-field visibility; crossing a cone or touching a guard is still dangerous. Her portrait and stance change with the toggle.
 
+![The runway picker: ten, seven or five coins, easiest first](artifacts/difficulty.png)
+
 ![Aiming the first throw from the west hall](artifacts/practice-aim.png)
 
 The first screenshot shows the cyan guard out of the doorway. Wait too long and the watch can close it again, as in the frame below. The extra coins let you make another opening.
 
-![The watch covers the west door again](artifacts/practice-recovery.png)
+![Sneak past the watch: caught in the cone, Shift breaks the stare](artifacts/practice-recovery.png)
 
 Footsteps turn heads; coins change assignments. The watch can track three coin sounds at once. A fourth replaces the oldest, so ten throws give you room to recover rather than ten simultaneous distractions.
 
