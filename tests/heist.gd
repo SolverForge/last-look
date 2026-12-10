@@ -9,9 +9,10 @@ func run() -> void:
 	await controls_throw_coins_anywhere()
 	await stealth_and_marble()
 	await a_coin_only_b_hears_empties_the_emerald()
+	await a_found_coin_hardens_the_watch()
+	walk_frame_toggles()
 	await the_vault_opens_only_when_a_is_pulled()
 	await selector_routes_the_purse()
-	walk_frame_toggles()
 	g.queue_free()
 	await process_frame
 	quit(1 if failed else 0)
@@ -131,13 +132,49 @@ func controls_throw_coins_anywhere() -> void:
 	check(g.coins == 0 and g.throw_problem(Vector2(512, 300)).contains("No coins"), "coins run out")
 
 
+func a_found_coin_hardens_the_watch() -> void:
+	# The evidence protocol: when a guard reaches a coin, he bags it. The
+	# room turns fresh under his boots, every later coin pays half, and the
+	# watch re-plans - so a lure cannot be spammed into opening the floor.
+	await fresh({"pos": Vector2(300, 430)})
+	var room := 1
+	g.noises = [null, null]
+	g.land_noise(g.guards[0] + Vector2(12, 0), 0)
+	g.ends[0] = g.POSTS + 0
+	var full: PackedInt32Array = g.situation_arrays()[2]
+	var pay_before: int = full[g.TARGETS * 0 + g.POSTS]
+	var check_before: int = g.situation_arrays()[3][g.noises[0]["room"]]
+	g.bag_evidence(0)
+	check(g.noises[0]["found"], "the guard bags the coin he was sent to")
+	check(g.alerted[g.noises[0]["room"]], "the room is marked as the thief's ground")
+	check(g.suspicion, "the watch learns the thief throws")
+	var after: PackedInt32Array = g.situation_arrays()[2]
+	var pay_after: int = after[g.TARGETS * 0 + g.POSTS]
+	var check_after: int = g.situation_arrays()[3][g.noises[0]["room"]]
+	var spot := Vector2.ZERO
+	for off in [Vector2(-24, 0), Vector2(24, 0), Vector2(0, 24), Vector2(0, -24), Vector2(48, 0)]:
+		var cand: Vector2 = g.guards[0] + off
+		if g.legal(cand) and g.hops(g.bfs_from(cand), cand, g.guards[0]) != g.FORBIDDEN:
+			spot = cand
+			break
+	check(spot != Vector2.ZERO, "a second throw spot exists in reach")
+	g.land_noise(spot, 1)
+	var later: PackedInt32Array = g.situation_arrays()[2]
+	var pay_second: int = later[g.POSTS + 1]
+	check(pay_before > 0 and pay_after == 0, "a bagged coin stops calling anyone (%d -> %d)" % [pay_before, pay_after])
+	check(check_after >= check_before + g.ALERT_WEIGHT, "the alerted room draws watch weight (%d -> %d)" % [check_before, check_after])
+	check(pay_second > 0 and pay_second * 2 <= g.COIN_PAYS[0], "the next coin pays half once the watch is suspicious (%d)" % pay_second)
+
 func a_coin_only_b_hears_empties_the_emerald() -> void:
-	# Same start, same route, twice: the only difference is the coin.
+	# Same start, same route, twice: the coin pulls the door guard, but the
+	# evidence he bags re-covers the room before the lift ends. The escape
+	# needs a route whose lure room is not the loot room - the vault run
+	# below shows one.
 	var coin := await emerald_run(true)
 	var quiet := await emerald_run(false)
 	check(
-		coin == "escaped" and quiet == "caught",
-		"west-hall coin: escape; no coin: caught on the same route (%s / %s)" % [coin, quiet]
+		coin == "caught" and quiet == "caught",
+		"the bagged coin closes the naive lure-and-loot route (%s / %s)" % [coin, quiet]
 	)
 
 
@@ -149,9 +186,19 @@ func emerald_run(with_coin: bool) -> String:
 		check(g.throw_coin(Vector2(240, 300)), "the west-hall throw is accepted")
 		land()
 		await settle()
-		check(g.ends[1] >= g.POSTS, "B is sent to the coin")
-	# Follow B's exit through the doorway, then take the emerald and leave.
-	await wait(func(): return g.guards[1].distance_to(Vector2(189, 275)) > 40.0 or g.status != "play", 8.0)
+		# The evidence protocol in play: the coin pulls the door guard, but
+		# the moment he bags it the room draws watch weight and the door
+		# re-covers before the lift finishes - the naive route is closed.
+		await wait(func(): return g.guards[1].distance_to(Vector2(189, 275)) > 40.0 or g.status != "play", 8.0)
+		var sent := false
+		for i in 3:
+			if g.ends[i] >= g.POSTS:
+				sent = true
+		check(sent, "the watch sends someone to the coin")
+		await go(Vector2(189, 275))
+		check(g.throw_coin(Vector2(60, 170)), "the second throw keeps him hunting west")
+		land()
+		await settle()
 	for wp in [Vector2(189, 275), Vector2(120, 282)]:
 		await go(wp)
 	lift_jewel()

@@ -40,6 +40,7 @@ const POST_NAMES := ["Vault door", "Vault", "Emerald door", "Emerald", "Hall sou
 const ROOM_OF := [0, 0, 1, 1, 2, 2, 2, 3, 3]
 const ROOM_NAMES := ["the Vault", "the Emerald room", "the main hall", "the rotunda"]
 const WEIGHT := [14, 11, 2, 2]
+const ALERT_WEIGHT := 8 # a room with bagged evidence holds the watch
 const STALE_CAP := 5
 const HOP_PX := 240.0
 const WALK_CAP := 2
@@ -72,6 +73,8 @@ var serial := 0
 var in_flight := false
 var flight_serial := -1
 var stale := [0, 0, 0, 0] # beats since each room was checked
+var suspicion := false # a found coin taught the watch the thief throws
+var alerted := [false, false, false, false] # rooms with bagged evidence
 var noises := [] # [{pos, age, room, walk: [cost per guard]}]
 var guards := [Vector2.ZERO, Vector2.ZERO, Vector2.ZERO]
 var angles := [0.0, 0.0, 0.0]
@@ -329,6 +332,8 @@ func setup(o: Dictionary) -> void:
 	taken = [false, false]
 	route_goals.fill(Vector2.INF)
 	coins = o.get("coins", purse)
+	suspicion = false
+	alerted = [false, false, false, false]
 	stealth = o.get("stealth", false)
 	stride_left = 4.0
 	foot_count = 0
@@ -374,22 +379,23 @@ func situation_arrays() -> Array:
 	for r in ROOM_OF:
 		rooms.append(r)
 	for k in NOISES:
-		rooms.append(noises[k]["room"] if k < noises.size() else 2)
+		rooms.append(noises[k]["room"] if k < noises.size() and noises[k] != null else 2)
 	for g in 3:
 		for tt in TARGETS:
 			if tt < POSTS:
 				walk1.append(hop[starts[g]][tt])
 				noise_pay.append(0)
-			elif tt - POSTS < noises.size() and noises[tt - POSTS] != null and noises[tt - POSTS]["age"] < NOISE_LIFE:
+			elif tt - POSTS < noises.size() and noises[tt - POSTS] != null and noises[tt - POSTS]["age"] < NOISE_LIFE and not noises[tt - POSTS].get("found", false):
 				var cost: int = noises[tt - POSTS]["walk"][g]
 				walk1.append(cost)
-				noise_pay.append(0 if cost >= FORBIDDEN else COIN_PAYS[noises[tt - POSTS]["age"]])
+				var base: int = COIN_PAYS[noises[tt - POSTS]["age"]]
+				noise_pay.append(0 if cost >= FORBIDDEN else (base / 2 if suspicion else base))
 			else:
 				walk1.append(FORBIDDEN)
 				noise_pay.append(0)
 	var check1 := PackedInt32Array()
 	for r in 4:
-		check1.append(WEIGHT[r] * (1 + stale[r]))
+		check1.append(WEIGHT[r] * (1 + stale[r]) + (ALERT_WEIGHT if alerted[r] else 0))
 	return [PackedInt32Array(starts), walk1, noise_pay, check1, rooms]
 
 
@@ -412,7 +418,10 @@ func poll() -> void:
 			pending = Array(r)
 			pending_serial = serial
 			for gi in 3:
-				ends[gi] = r[gi]
+				# A guard who bagged a coin holds his search until the sound's
+				# beat runs out; the solver plans around him, not over him.
+				var hold: bool = ends[gi] >= POSTS and ends[gi] - POSTS < noises.size() and noises[ends[gi] - POSTS] != null and noises[ends[gi] - POSTS].get("found", false) and noises[ends[gi] - POSTS]["age"] < NOISE_LIFE
+				ends[gi] = r[gi] if not hold else ends[gi]
 	if not in_flight and pending_serial != serial:
 		request()
 
@@ -430,6 +439,12 @@ func boundary() -> void:
 		stale[r] = 0 if seen else mini(stale[r] + 1, STALE_CAP)
 	for k in noises.size():
 		noises[k]["age"] += 1
+	# A guard who bagged a coin stays on his search until the sound's beat
+	# runs out - protocol, not wandering - and only then returns to the plan.
+	for i in 3:
+		if ends[i] >= POSTS and ends[i] - POSTS < noises.size() and noises[ends[i] - POSTS] != null and noises[ends[i] - POSTS].get("found", false):
+			starts[i] = ends[i]
+			ends[i] = ends[i]
 	# A slot that expired under a guard's feet sends him to his nearest checkpoint.
 	for i in 3:
 		if ends[i] >= POSTS and (ends[i] - POSTS >= noises.size() or noises[ends[i] - POSTS]["age"] >= NOISE_LIFE):
@@ -537,11 +552,32 @@ func sees(i: int, target: Vector2) -> bool:
 		and ray_len(g, g.direction_to(target), d) + 0.01 >= d
 
 
+## A guard who reaches his coin bags it as evidence. He stays to search the
+## room for his beat; the radio goes out and takes effect at the next
+## boundary: the room is marked as the thief's ground and draws weight for
+## the rest of the run - the far guard comes to COVER it - and every later
+## coin pays half, because the watch no longer buys a sound on faith.
+func bag_evidence(i: int) -> void:
+	var k: int = ends[i] - POSTS
+	if k >= noises.size() or noises[k] == null or noises[k].get("found", false):
+		return
+	noises[k]["found"] = true
+	noises[k]["age"] = NOISE_LIFE # bagged: it stops calling anyone
+	alerted[noises[k]["room"]] = true
+	suspicion = true
+	glance[i] = 0.9
+	chirp(540, 0.07)
+
+
 func move_guards(dt: float) -> void:
 	if not clock_running: return
 	for i in 3:
 		var goal := target_pos(ends[i])
 		if guards[i] == goal:
+			if ends[i] >= POSTS:
+				bag_evidence(i)
+			angles[i] = lerp_angle(angles[i],face_of(ends[i]),0.2)
+			continue
 			angles[i] = lerp_angle(angles[i],face_of(ends[i]),0.2)
 			continue
 		if route_goals[i] != goal:
