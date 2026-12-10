@@ -7,23 +7,18 @@ seconds_spent_limit = 1
 [[phases]]
 type = "construction_heuristic"
 
-# Covering a post usually means another guard vacates it in the same beat,
-# so the search also tries pairs of order changes as one move. Tabu search
-# keeps it from undoing a step it just took.
 [[phases]]
 type = "local_search"
 
 [phases.acceptor]
 type = "tabu_search"
+move_tabu_size = 3
 
 [phases.move_selector]
 type = "union_move_selector"
 
 [[phases.move_selector.selectors]]
 type = "change_move_selector"
-
-[[phases.move_selector.selectors]]
-type = "swap_move_selector"
 
 [[phases.move_selector.selectors]]
 type = "cartesian_product_move_selector"
@@ -35,4 +30,29 @@ type = "change_move_selector"
 type = "change_move_selector"
 
 [phases.termination]
+step_count_limit = 100
+
+[[phases]]
+type = "local_search"
+
+[phases.acceptor]
+type = "step_counting_hill_climbing"
 step_count_limit = 30
+
+[phases.move_selector]
+type = "union_move_selector"
+
+[[phases.move_selector.selectors]]
+type = "change_move_selector"
+
+[[phases.move_selector.selectors]]
+type = "cartesian_product_move_selector"
+
+[[phases.move_selector.selectors.selectors]]
+type = "change_move_selector"
+
+[[phases.move_selector.selectors.selectors]]
+type = "change_move_selector"
+
+[phases.termination]
+step_count_limit = 100

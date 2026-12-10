@@ -4,6 +4,6 @@ solverforge::planning_model! {
     mod guard;
     mod watch;
 
-    pub use guard::{Guard, POSTS};
-    pub use watch::{Watch, WALK_COST};
+    pub use guard::{Guard, FORBIDDEN, NOISES, POSTS, ROOMS, TARGETS};
+    pub use watch::Watch;
 }

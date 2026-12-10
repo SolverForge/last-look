@@ -2,22 +2,27 @@ use std::time::Instant;
 
 use solverforge::{SolverEvent, SolverManager};
 
-use super::domain::{Guard, POSTS, WALK_COST, Watch};
+use super::domain::{FORBIDDEN, Guard, ROOMS, TARGETS, Watch};
 
 static WATCH: SolverManager<Watch> = SolverManager::new();
 
-/// What the watch can observe: where each guard stands, which posts each post can
-/// reach in one beat, and what every post is worth. Cordelia is never part of it.
-#[derive(Clone, Copy, Debug)]
+/// What the watch can observe when a beat starts: where each guard stands, what
+/// every destination costs to reach, which rooms have gone stale, and what any
+/// coin noises are worth. Cordelia is never part of it.
+#[derive(Clone, Debug)]
 pub struct Situation {
     pub starts: [usize; 3],
-    pub reach: [u32; POSTS],
-    pub values: [i64; POSTS],
+    pub walk1: [[i64; TARGETS]; 3],
+    pub noise_pay: [[i64; TARGETS]; 3],
+    pub check1: [i64; ROOMS],
+    pub after: [[i64; TARGETS]; TARGETS],
+    pub rooms: [u8; TARGETS],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Plan {
-    pub posts: [usize; 3],
+    /// `[guard][stop]`: the stop walked this beat, then the committed next one.
+    pub routes: [[usize; 2]; 3],
     pub hard: i64,
     pub soft: i64,
     pub moves_evaluated: u64,
@@ -25,34 +30,63 @@ pub struct Plan {
 }
 
 impl Situation {
-    fn guards(&self, posts: [usize; 3]) -> Vec<Guard> {
+    fn guards(&self, routes: [[usize; 2]; 3]) -> Vec<Guard> {
         (0..3)
             .map(|id| Guard {
                 id,
                 start: self.starts[id],
-                reach: self.reach[self.starts[id]],
-                values: self.values,
-                target: Some(posts[id]),
+                walk1: self.walk1[id],
+                noise_pay: self.noise_pay[id],
+                check1: self.check1,
+                after: self.after,
+                rooms: self.rooms,
+                next1: Some(routes[id][0]),
+                next2: Some(routes[id][1]),
             })
             .collect()
     }
 
-    /// Score of any plan under the watch's rules, as (hard, soft).
-    pub fn evaluate(&self, posts: [usize; 3]) -> (i64, i64) {
-        let guards = self.guards(posts);
-        let mut hard = guards.iter().filter(|g| !g.reachable()).count() as i64;
+    /// Score of any plan under the watch's rules, as (hard, soft). This is the
+    /// exact mirror of the constraint set; the oracle tests keep them equal.
+    pub fn evaluate(&self, routes: [[usize; 2]; 3]) -> (i64, i64) {
+        let guards = self.guards(routes);
+        let mut hard = guards.iter().filter(|g| !g.legal1()).count() as i64
+            + guards.iter().filter(|g| !g.legal2()).count() as i64;
+        let mut soft = 0;
+        for g in &guards {
+            soft += g.noise_pay[g.t1()] - g.walk1[g.t1()]
+                + g.check1[g.rooms[g.t1()] as usize]
+                + g.after[g.t1()][g.t2()];
+        }
         for a in &guards {
             for b in &guards {
-                if a.id < b.id && a.collides(b) {
-                    hard += 1;
+                if a.id < b.id {
+                    if a.collides(b) {
+                        hard += 1;
+                    }
+                    if a.rooms[a.t1()] == b.rooms[b.t1()] {
+                        soft -= a.check1[a.rooms[a.t1()] as usize];
+                    }
                 }
             }
         }
-        let soft = guards
-            .iter()
-            .map(|g| g.points() - if g.walks() { WALK_COST } else { 0 })
-            .sum();
         (-hard, soft)
+    }
+
+    /// Routes the watch would even consider for guard `g`.
+    pub fn legal_routes(&self, g: usize) -> Vec<[usize; 2]> {
+        let mut out = Vec::new();
+        for t1 in 0..TARGETS {
+            if self.walk1[g][t1] >= FORBIDDEN {
+                continue;
+            }
+            for t2 in 0..TARGETS {
+                if self.after[t1][t2] > -FORBIDDEN {
+                    out.push([t1, t2]);
+                }
+            }
+        }
+        out
     }
 }
 
@@ -60,7 +94,7 @@ impl Situation {
 pub fn plan(situation: Situation) -> Result<Plan, String> {
     let started = Instant::now();
     let input = Watch {
-        guards: situation.guards(situation.starts),
+        guards: situation.guards(situation.starts.map(|s| [s, s])),
         score: None,
     };
     let (id, mut events) = WATCH.solve(input).map_err(|e| e.to_string())?;
@@ -70,12 +104,12 @@ pub fn plan(situation: Situation) -> Result<Plan, String> {
                 let Some(score) = solution.score else {
                     break Err("unscored plan".to_string());
                 };
-                let mut posts = [0; 3];
+                let mut routes = [[0; 2]; 3];
                 for g in &solution.guards {
-                    posts[g.id] = g.post();
+                    routes[g.id] = [g.t1(), g.t2()];
                 }
                 break Ok(Plan {
-                    posts,
+                    routes,
                     hard: score.hard(),
                     soft: score.soft(),
                     moves_evaluated: metadata.telemetry.moves_evaluated,
