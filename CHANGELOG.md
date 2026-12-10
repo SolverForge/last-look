@@ -2,6 +2,36 @@
 
 All notable changes to this project will be documented in this file. See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.1.10](https://github.com/SolverForge/last-look/compare/v0.1.2...v0.1.10) (2026-12-10)
+
+
+### Features
+
+* **windows:** first-class Windows build - icon, MSI installer, wine-proven ([03cc837](https://github.com/SolverForge/last-look/commit/03cc837f896b82fbff8cd8055213728edf518b86))
+
+
+### Bug Fixes
+
+* **release:** create the windows export dir; templates live in APPDATA ([01e7105](https://github.com/SolverForge/last-look/commit/01e710565422c8af9e6600b4a9016da33458a4a7))
+* **release:** expand archives with powershell on the windows runner ([43fc625](https://github.com/SolverForge/last-look/commit/43fc625c5dfbc65e1937a02a5c564e7a1073845e))
+* **windows:** build with the runner's own msvc toolchain ([93ccda8](https://github.com/SolverForge/last-look/commit/93ccda8cec7a49629c1aaed18c20167ad44bcdba))
+* **windows:** compress the zip with powershell on the runner ([b3ece7d](https://github.com/SolverForge/last-look/commit/b3ece7de5ec34ceacff1bfe4160695598c149339))
+* **windows:** windows-style export path on the runner; MSI moves to its own target ([2367791](https://github.com/SolverForge/last-look/commit/236779134b14031f64f94f3dda55bbe29820cc01))
+* **windows:** zip with bsdtar on the runner, zip on linux ([e2ac6c5](https://github.com/SolverForge/last-look/commit/e2ac6c516d739cfa603fb0106df9ea872187e490))
+
+
+### Documentation
+
+* center the mascot instead of floating it over the video ([34607ad](https://github.com/SolverForge/last-look/commit/34607add418970cd3f8e0b568ce3a58d0f3d725e))
+* embed the evidence-beat video in the readme ([9d536b8](https://github.com/SolverForge/last-look/commit/9d536b8fd3dc1694a4cfccd7d837edd4c571a7ff))
+* embed the trailer as an inline video again ([71b5917](https://github.com/SolverForge/last-look/commit/71b5917180fa5bbb99826cf867bc1cf5d53750ec))
+* host the trailer video on github attachments ([fdf9083](https://github.com/SolverForge/last-look/commit/fdf9083afa7cc5183d1108cd7806aa56e71b3f15))
+* put the readme video moov atom first so github renders a player ([146d039](https://github.com/SolverForge/last-look/commit/146d039e0c101ae252edc36a89f6e5d7bc73155f))
+* render the readme video inline ([7738da2](https://github.com/SolverForge/last-look/commit/7738da21c90f6bfa7e1ba590a5fcd0369437bf28))
+* trailer hosted on the release, embedded in the readme ([35e9e50](https://github.com/SolverForge/last-look/commit/35e9e50de31b107c8a45b05bbd19c626a4e12c13))
+* trailer link in the readme, sequencer style ([57a851c](https://github.com/SolverForge/last-look/commit/57a851c38b884be697b7342f259301109f6fdbd5))
+
+
 ## [0.1.9](https://github.com/SolverForge/last-look/compare/v0.1.2...v0.1.9) (2026-12-10)
 
 
