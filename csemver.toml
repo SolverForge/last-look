@@ -1,6 +1,7 @@
 # csemver owns every version surface of the game: the crate, its lockfile
 # entry and the Godot project. Preview with `csemver --dry-run` before a cut.
 tagPrefix = "v"
+suppressRevertPairs = true
 releaseCommitMessageFormat = "chore(release): {{currentTag}}"
 commitUrlFormat = "https://github.com/SolverForge/last-look/commit/{{hash}}"
 compareUrlFormat = "https://github.com/SolverForge/last-look/compare/{{previousTag}}...{{currentTag}}"
