@@ -1,6 +1,8 @@
 # Last Look
 
-<img src="assets/mascot/mascot.png" width="220" align="right" alt="The Last Look watchman: a museum guard whose face is the gold coin you throw">
+<div align="center">
+  <img src="assets/mascot/mascot.png" width="220" alt="The Last Look watchman: a museum guard whose face is the gold coin you throw" />
+</div>
 
 Cordelia is in a museum after hours. Two jewels, two guarded doors, ten coins. The night watch is planned by SolverForge, and the only way in is to make it plan the door open.
 
