@@ -1,7 +1,6 @@
 extends Node2D
 ## Last Look: Cordelia against a night watch that SolverForge re-plans every beat.
-## The watch is scored on staling rooms and heard coins; every guard shows his
-## plan as footprints, and every coin re-plans all three guards at once.
+## Heard coins and unattended rooms affect all three assignments.
 
 # ---------------------------------------------------------------- floor plan
 const STRIP_Y := 584.0
@@ -74,8 +73,6 @@ var in_flight := false
 var flight_serial := -1
 var stale := [0, 0, 0, 0] # beats since each room was checked
 var noises := [] # [{pos, age, room, walk: [cost per guard]}]
-var faded := [] # previous plan, drawn while it fades
-var fade_t := 1.0
 var guards := [Vector2.ZERO, Vector2.ZERO, Vector2.ZERO]
 var angles := [0.0, 0.0, 0.0]
 var exposed := [0.0, 0.0, 0.0]
@@ -253,8 +250,6 @@ func setup(o: Dictionary) -> void:
 	t = 0.0
 	clock_running = o.get("clock", true)
 	coin_anim = {}
-	faded = []
-	fade_t = 1.0
 	pending = []
 	pending_serial = -1
 	in_flight = false
@@ -324,8 +319,6 @@ func poll() -> void:
 			return # still solving; keep in_flight
 		in_flight = false
 		if flight_serial == serial:
-			faded = ends.duplicate()
-			fade_t = 0.0
 			pending = Array(r)
 			pending_serial = serial
 			for gi in 3:
@@ -459,7 +452,6 @@ func move_guards(dt: float) -> void:
 func step(dt: float, d: Vector2, interact: bool) -> void:
 	poll()
 	fly_coin(dt)
-	fade_t = minf(1.0, fade_t + dt / 0.6)
 	if status != "play":
 		return
 	elapsed += dt
@@ -645,13 +637,7 @@ func centered(at: Vector2, s: String, size: int, col: Color = PAPER) -> void:
 	text(at - Vector2(w / 2, 0), s, size, col)
 
 
-func trail(a: Vector2, b: Vector2, col: Color) -> void:
-	var dir := a.direction_to(b)
-	var side := dir.orthogonal()
-	var count := floori((a.distance_to(b)-15.0)/13.0)
-	for k in range(1, count+1):
-		var foot := a + dir*(k*13.0+5.0) + side*(2.5 if k%2 else -2.5)
-		draw_line(foot-dir*2.7,foot+dir*2.7,col,2.4,true)
+
 
 
 func _draw() -> void:
@@ -667,7 +653,6 @@ func _draw() -> void:
 	draw_jewels()
 	draw_cones()
 	draw_noises()
-	draw_footprints()
 	for i in WALLS.size():
 		draw_wall(WALLS[i], i == WALLS.size() - 1)
 	draw_guards()
@@ -743,19 +728,7 @@ func draw_noises() -> void:
 		draw_arc(c, pulse + 8, 0, TAU, 32, Color("ff9a3c", 0.4), 2, true)
 
 
-## Footprints: each guard's committed stop, solid, with his ETA; then the stop
-## after that, dashed. The previous plan fades out over half a second, so a
-## coin is visible in the redraw.
-func draw_footprints() -> void:
-	if faded.size() == 3 and fade_t < 1.0:
-		var ghost := Color(PAPER, 0.5 * (1.0 - fade_t))
-		for i in 3:
-			if faded[i] != ends[i]:
-				trail(guards[i], target_pos(faded[i]), ghost)
-	for i in 3:
-		var col: Color = GUARD_COLORS[i]
-		var goal := target_pos(ends[i])
-		trail(guards[i], goal, Color(col,0.82))
+
 
 
 func draw_coin() -> void:
@@ -896,7 +869,6 @@ func draw_menu() -> void:
 	else:
 		draw_rect(Rect2(0,0,1024,576),Color(0.018,0.042,0.055,0.82))
 	var heading: String = {"title":"LAST LOOK", "pause":"Paused", "sound":"Sound", "caught":"Spotted", "escaped":"Clean getaway"}[status]
-	text(Vector2(82,185),"T H E   G L A S S   W I N G",13,GOLD,false)
 	text(Vector2(76,260),heading,76,PAPER,false)
 	var labels := choices()
 	for i in labels.size():

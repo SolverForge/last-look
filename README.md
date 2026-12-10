@@ -10,13 +10,13 @@ Every 3 seconds SolverForge re-plans all three guards at once, choosing the plan
 - **A coin is worth 60, 40, then 20** on three beats. Whoever can reach it cheapest walks for it; guards more than two hops away, or out of earshot, never consider it at all.
 - **Walking costs a point a hop**, and two guards never share a stop.
 
-Two guards start pinned to the jewel rooms, and the rooms they leave go stale fast - so the solver is always weighing a door against a noise, and the player who reads its footprints knows exactly which gap it just priced in.
+Two guards start pinned to the jewel rooms, and the rooms they leave go stale fast - so the solver is always weighing a door against a noise.
 
 ## Play
 
 Run `./play` with Godot 4.7 and Rust installed, or launch `LastLook` from the extracted Linux package. The default window is 1920×1080.
 
-**Start heist** enters the gallery. **Practice** starts near the west door with a suggested throw; the watch and your coins follow the same rules in both modes. Watch the coloured footprints: each trail belongs to the guard wearing that colour. When the coin lands, look at the other guards too. A guard may cover a door someone else left.
+**Start heist** enters the gallery. **Practice** starts near the west door with a suggested throw; the watch and your coins follow the same rules in both modes. When the coin lands, look at the other guards too. A guard may cover a door someone else left.
 
 Move with WASD or the arrows. Aim with the mouse and click to throw; a crossed landing ring means the throw is blocked. Tab and Space provide a keyboard alternative. Hold E beside a jewel to lift it, then use E at the street exit. Escape pauses. Music and effects have separate volume settings under Sound.
 
