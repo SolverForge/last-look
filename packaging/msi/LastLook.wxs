@@ -5,7 +5,7 @@
   <Product Id="*"
            Name="Last Look"
            Language="1033"
-           Version="0.1.8"
+           Version="0.1.9"
            Manufacturer="SolverForge"
            UpgradeCode="82840102-674A-4E5C-B644-8C6B35F31C37">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" />
