@@ -202,6 +202,13 @@ impl Paper {
     }
 }
 
+/// A deterministic per-note velocity: the same score plays the same
+/// slightly-uneven velocities every run, which reads as hands, not a machine.
+fn human(i: u64) -> f32 {
+    let x = ((i as f32 + 0.5) * 12.99).sin() * 43758.55;
+    0.85 + 0.30 * (x - x.floor())
+}
+
 /// The chord ring of the night, four beats a bar, eight bars a chord:
 /// Dm7, Fmaj7, C, Bbmaj7 - the title never touches the heist's progression.
 const RING: [(u8, [u8; 4]); 4] = [
@@ -214,28 +221,53 @@ const RING: [(u8, [u8; 4]); 4] = [
 /// Track 0: the title, 48 beats at 84 BPM.
 fn marble() -> Vec<u8> {
     let mut m = Paper::new(48.0, 84.0);
-    // Sub roots, one per chord, felt through the floor.
+    let mut n = 0u64;
     for half in 0..6 {
         let (root, chord) = RING[half % 4];
         let base = half as f32 * 8.0;
-        m.note(Bass, base, root, 7.5, (0.20, 0.0));
-        // Electric stabs: the seventh chord, off the beat, quiet and wide.
+        // The walking sub: root, fifth, octave, fifth - one slow line under
+        // everything instead of a single held note.
+        let steps = [(0.0, 0u8), (3.0, 7), (4.5, 12), (6.0, 7)];
+        for (t, up) in steps {
+            n += 1;
+            m.note(Bass, base + t, root + up, 2.6, (0.17 * human(n), 0.0));
+        }
+        // Electric stabs with a slow strum: each voice enters a touch after
+        // the last, and the ninth colors the second stab of every chord.
         for (k, key) in chord.iter().enumerate() {
+            n += 1;
             m.note(
                 Felt,
-                base + 0.5,
+                base + 0.5 + k as f32 * 0.06,
                 *key,
                 1.6,
-                (0.055, if k % 2 == 0 { -0.3 } else { 0.3 }),
+                (0.050 * human(n), if k % 2 == 0 { -0.3 } else { 0.3 }),
             );
-            m.note(Felt, base + 4.5, *key, 1.2, (0.036, 0.0));
+            n += 1;
+            m.note(
+                Felt,
+                base + 4.5 + k as f32 * 0.05,
+                if k == 3 { *key + 2 } else { *key },
+                1.2,
+                (0.030 * human(n), if k % 2 == 1 { -0.3 } else { 0.3 }),
+            );
+            // A sustained whisper of the same tone holds the chord together.
+            m.note(
+                Felt,
+                base,
+                *key,
+                7.6,
+                (0.016, if k % 2 == 0 { -0.45 } else { 0.45 }),
+            );
         }
-        // Harp cascade: the chord spins upward in sixteenths, two turns.
+        // Harp cascade: the chord spins upward in sixteenths, two turns,
+        // each note with its own velocity.
         let cascade: Vec<(f32, u8, f32)> = (0..16)
             .map(|s| {
+                n += 1;
                 let order = [0usize, 1, 2, 3, 2, 1][s % 6];
                 let oct = 12 * (s % 3 / 2) as u8;
-                (s as f32 * 0.25, chord[order] + 12 + oct, 0.30)
+                (s as f32 * 0.25, chord[order] + 12 + oct, 0.30 * human(n))
             })
             .collect();
         m.line(
@@ -248,7 +280,8 @@ fn marble() -> Vec<u8> {
         // Glass bells answer the second half of every chord.
         m.note(Glass, base + 6.0, chord[3] + 24, 0.0, (0.040, 0.35));
     }
-    // The vox lead: two phrases, an octave of night between them.
+    // The vox lead: two phrases, an octave of night between them. The second
+    // phrase carries a low harmony a fourth under it, wide in the field.
     let phrases: [&[(f32, u8, f32)]; 2] = [
         &[
             (0.0, 69, 5.5), // A4 under Dm7
@@ -271,12 +304,18 @@ fn marble() -> Vec<u8> {
             (40.0, 69, 7.5), // A4, unresolved, into the loop
         ],
     ];
-    for phrase in phrases {
-        m.line(0.0, Vox, phrase, 0.105, 0.1);
-    }
+    m.line(0.0, Vox, phrases[0], 0.105, 0.1);
+    m.line(0.0, Vox, phrases[1], 0.105, 0.1);
+    let harmony: Vec<(f32, u8, f32)> = phrases[1]
+        .iter()
+        .map(|(t, k, gate)| (*t, k - 5, gate * 0.45))
+        .collect();
+    m.line(0.0, Vox, &harmony, 0.048, -0.3);
     // A shimmer of dust once per loop, right before the seam.
     m.hit(46.0, 3.5, 0.018, 0.0, 0x5EED, 0.0);
-    m.pingpong(0.55, 0.32, 0.6);
+    // Two echo taps: one close, one wide, so the room has depth.
+    m.pingpong(0.55, 0.30, 0.6);
+    m.pingpong(1.05, 0.16, 0.8);
     bake(&mut m)
 }
 
@@ -285,7 +324,8 @@ fn vault_run() -> Vec<u8> {
     let mut m = Paper::new(32.0, 132.0);
     // The chord ring: Dm, Bb, F, C - eight beats each.
     let ring: [(f32, u8, u8); 4] = [(0.0, 38, 62), (8.0, 34, 58), (16.0, 41, 65), (24.0, 36, 60)];
-    for (base, root, _) in ring {
+    let mut n = 0u64;
+    for (ci, (base, root, _)) in ring.into_iter().enumerate() {
         // Kick on every beat, snare cutting beats two and four of each bar.
         for b in 0..8 {
             m.kick(base + b as f32, 0.26);
@@ -293,25 +333,47 @@ fn vault_run() -> Vec<u8> {
                 m.hit(base + b as f32, 0.16, 0.16, 0.0, 0xC0FFEE + b as u64, 0.5);
             }
         }
-        // Noise hats on the offbeats, panning with the arp.
+        // Noise hats on the offbeats; every second chord gets an open hat
+        // that rings over the bar line.
         for h in 0..16 {
+            let open = ci % 2 == 1 && h == 9;
             m.hit(
                 base + h as f32 * 0.5 + 0.5,
-                0.045,
+                if open { 0.30 } else { 0.045 },
                 0.075,
                 if h % 2 == 0 { -0.35 } else { 0.35 },
                 0xBEEF + h as u64,
                 0.0,
             );
         }
-        // Pulse arp: root, octave, fifth, octave - sixteenths, forever.
+        // Pulse arp: root, octave, fifth, octave - sixteenths, forever. Every
+        // fourth chord the pattern turns over into a falling wave so the loop
+        // keeps breathing, and every note gets its own hand velocity.
+        let shape = if ci % 4 == 3 {
+            [12u8, 7, 0, 7]
+        } else {
+            [0u8, 12, 7, 12]
+        };
         let arp: Vec<(f32, u8, f32)> = (0..32)
             .map(|s| {
-                let step = [0u8, 12, 7, 12][s % 4];
-                (s as f32 * 0.25, root + 12 + step, 0.24)
+                n += 1;
+                (s as f32 * 0.25, root + 12 + shape[s % 4], 0.24 * human(n))
             })
             .collect();
         m.line(base, Pulse, &arp, 0.115, 0.0);
+        // The running bass: eighths alternating root and fifth, felt through
+        // the floor, so the bar pushes instead of sitting.
+        let walk: Vec<(f32, u8, f32)> = (0..16)
+            .map(|s| {
+                n += 1;
+                (
+                    s as f32 * 0.5,
+                    if s % 2 == 0 { root } else { root + 7 },
+                    0.4 * human(n + 7),
+                )
+            })
+            .collect();
+        m.line(base, Bass, &walk, 0.115, 0.0);
     }
     // The chip lead answers every phrase.
     let phrases: [&[(f32, u8, f32)]; 4] = [
@@ -371,11 +433,14 @@ fn vault_run() -> Vec<u8> {
     for phrase in phrases {
         m.line(0.0, Chip, phrase, 0.130, 0.12);
     }
-    // Bass: the felt floor under the ring, one note per chord.
-    for (base, root, _) in ring {
-        m.note(Bass, base, root, 7.5, (0.20, 0.0));
-        m.note(Bass, base + 4.0, root + 7, 3.5, (0.14, 0.0));
+    // The lead's slap-back echo, quiet and wide, behind the phrases.
+    let mut echo: Vec<(f32, u8, f32)> = Vec::new();
+    for phrase in phrases {
+        for (t, k, gate) in phrase.iter() {
+            echo.push((t + 0.375, k - 12, gate * 0.30));
+        }
     }
+    m.line(0.0, Chip, &echo, 0.050, -0.25);
     m.pingpong(0.34, 0.26, 0.5);
     bake(&mut m)
 }
