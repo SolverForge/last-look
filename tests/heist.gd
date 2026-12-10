@@ -4,6 +4,7 @@ extends "res://tests/harness.gd"
 
 
 func run() -> void:
+	await guard_walks_around_obstacles()
 	await quiet_watch_never_leaves_a_jewel()
 	await controls_throw_coins_anywhere()
 	await stealth_and_marble()
@@ -39,6 +40,27 @@ func stealth_and_marble() -> void:
 	g.key(KEY_SHIFT)
 	await settle()
 	check("Click" in g.practice_cue()[1],"practice advances to the lure on the floor")
+
+func guard_walks_around_obstacles() -> void:
+	await fresh({})
+	var safe := true
+	var arrived := true
+	# Every directed post pair plus west-wall, sculpture and glass-case detours.
+	var pairs := []
+	for a in g.POST_POS:
+		for b in g.POST_POS: pairs.append([a,b])
+	pairs.append_array([[Vector2(350,220),Vector2(350,295)], [Vector2(375,425),Vector2(375,485)], [Vector2(440,385),Vector2(590,385)]])
+	for pair in pairs:
+		g.guards[0] = pair[0]
+		g.noises = [{"pos":pair[1],"room":2}]
+		g.ends[0] = g.POSTS
+		for tick in 650:
+			if g.guards[0] == pair[1]: break
+			g.move_guards(DT)
+			if not g.legal(g.guards[0]): safe = false
+		arrived = arrived and g.guards[0] == pair[1]
+	check(safe,"guards never enter a wall, sculpture or glass case")
+	check(arrived,"guards reach every reachable destination without getting stuck")
 
 func guarded(jewel: int) -> bool:
 	for i in 3:

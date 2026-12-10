@@ -104,6 +104,55 @@ var hop := [] # hop[target][target], 0..2 or FORBIDDEN
 
 # ---------------------------------------------------------------- nav matrix
 const CELL := 8.0
+const BODY_RADIUS := 9.0
+var walk_graph := AStar2D.new()
+var route_goals := [Vector2.INF,Vector2.INF,Vector2.INF]
+var routes := [PackedVector2Array(),PackedVector2Array(),PackedVector2Array()]
+var route_index := [0,0,0]
+
+# Segment versus the interior of a body-expanded solid (slab intersection).
+func walk_clear(a: Vector2,b: Vector2) -> bool:
+	if not legal(a) or not legal(b): return false
+	for solid: Rect2 in WALLS + CASES:
+		var box := solid.grow(BODY_RADIUS)
+		var enter := 0.0
+		var leave := 1.0
+		for k in 2:
+			var d := b[k]-a[k]
+			if is_zero_approx(d):
+				if a[k]<box.position[k] or a[k]>=box.end[k]:
+					enter = 2.0
+					break
+			else:
+				var x := (box.position[k]-a[k])/d
+				var y := (box.end[k]-a[k])/d
+				enter = maxf(enter,minf(x,y))
+				leave = minf(leave,maxf(x,y))
+		if enter <= leave: return false
+	return true
+
+func build_walk_graph() -> void:
+	for solid: Rect2 in WALLS + CASES:
+		var box := solid.grow(BODY_RADIUS+1.0)
+		for corner: Vector2 in [box.position,box.end,Vector2(box.position.x,box.end.y),Vector2(box.end.x,box.position.y)]:
+			if legal(corner): connect_walk_point(corner)
+
+func connect_walk_point(pnt: Vector2) -> int:
+	var ids := walk_graph.get_point_ids()
+	var id := walk_graph.get_available_point_id()
+	walk_graph.add_point(id,pnt)
+	for other in ids:
+		if walk_clear(pnt,walk_graph.get_point_position(other)): walk_graph.connect_points(id,other)
+	return id
+
+func walk_route(a: Vector2,b: Vector2) -> PackedVector2Array:
+	if walk_clear(a,b): return PackedVector2Array([b])
+	var src := connect_walk_point(a)
+	var dst := connect_walk_point(b)
+	var path := walk_graph.get_point_path(src,dst)
+	walk_graph.remove_point(src)
+	walk_graph.remove_point(dst)
+	return path.slice(1) if not path.is_empty() else path
 
 
 func bfs_from(src: Vector2) -> Dictionary:
@@ -234,6 +283,7 @@ func _ready() -> void:
 	song.stream = wav
 	song.volume_db = -7.0
 	song.play()
+	build_walk_graph()
 	build_hop_matrix()
 	if cfg.load("user://record.cfg") == OK:
 		best = int(cfg.get_value("record", "haul", 0))
@@ -258,6 +308,7 @@ func setup(o: Dictionary) -> void:
 		angles[i] = face_of(starts[i])
 	exposed = [0.0, 0.0, 0.0]
 	taken = [false, false]
+	route_goals.fill(Vector2.INF)
 	coins = o.get("coins", PURSE)
 	stealth = o.get("stealth",true)
 	stride_left = 4.0
@@ -439,10 +490,10 @@ func fly_coin(dt: float) -> void:
 
 # ---------------------------------------------------------------- simulation
 func legal(v: Vector2) -> bool:
-	if not FLOOR.grow(-9).has_point(v):
+	if not FLOOR.grow(-BODY_RADIUS).has_point(v):
 		return false
 	for r in WALLS + CASES:
-		if r.grow(9).has_point(v):
+		if r.grow(BODY_RADIUS).has_point(v):
 			return false
 	return true
 
@@ -467,14 +518,24 @@ func sees(i: int, target: Vector2) -> bool:
 
 
 func move_guards(dt: float) -> void:
-	if clock_running:
-		for i in 3:
-			var goal := target_pos(ends[i])
-			if guards[i] != goal:
-				guards[i] = guards[i].move_toward(goal, SPEED * dt)
-				angles[i] = lerp_angle(angles[i], guards[i].direction_to(goal).angle() if guards[i] != goal else face_of(ends[i]), 0.25)
-			else:
-				angles[i] = lerp_angle(angles[i], face_of(ends[i]), 0.2)
+	if not clock_running: return
+	for i in 3:
+		var goal := target_pos(ends[i])
+		if guards[i] == goal:
+			angles[i] = lerp_angle(angles[i],face_of(ends[i]),0.2)
+			continue
+		if route_goals[i] != goal:
+			route_goals[i] = goal
+			routes[i] = walk_route(guards[i],goal)
+			route_index[i] = 0
+		var left := SPEED*dt
+		while left > 0 and route_index[i] < routes[i].size():
+			var target: Vector2 = routes[i][route_index[i]]
+			var here: Vector2 = guards[i]
+			guards[i] = here.move_toward(target,left)
+			if guards[i] != here: angles[i] = lerp_angle(angles[i],here.direction_to(target).angle(),0.25)
+			left -= here.distance_to(target)
+			if guards[i] == target: route_index[i] += 1
 
 
 func step(dt: float, d: Vector2, interact: bool) -> void:
