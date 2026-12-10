@@ -411,8 +411,10 @@ func fly_coin(dt: float) -> void:
 	var dir: Vector2 = coin_anim["dir"]
 	var d: float = ray_len(coin_anim["from"], dir, coin_anim["dist"])
 	var at: Vector2 = coin_anim["from"] + dir * d
-	if not legal(at):
-		at = at.move_toward(coin_anim["from"], 10.0)
+	var back := 0
+	while not legal(at) and back < 30:
+		at = at.move_toward(coin_anim["from"], 8.0)
+		back += 1
 	var slot := nearest_open_slot()
 	if slot >= noises.size():
 		noises.resize(slot + 1)
@@ -576,12 +578,17 @@ func cycle_aim() -> void:
 	aim = options[(best_i + 1) % options.size()] if not options.is_empty() else Vector2.ZERO
 
 
+const PLAY_AREA := Rect2(0, 0, 1024, STRIP_Y)
+
 func _unhandled_input(e: InputEvent) -> void:
 	if e is InputEventMouse:
 		var at: Vector2 = make_input_local(e).position
 		aim = at
 		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT and status == "play" and coin_anim.is_empty():
-			throw_coin(at)
+			if not PLAY_AREA.has_point(at):
+				hint = "Throw onto the museum floor."
+			else:
+				throw_coin(at)
 	if not (e is InputEventKey) or not e.pressed or e.echo:
 		return
 	key(e.keycode)
@@ -855,6 +862,7 @@ func draw_cordelia() -> void:
 func draw_aim() -> void:
 	if status != "play" or chapter > 0:
 		return
+	draw_arc(p, THROW_RANGE, 0, TAU, 64, Color(PAPER, 0.10), 1.5, true)
 	var why := throw_problem(aim)
 	if why == "Too far to throw.":
 		return
