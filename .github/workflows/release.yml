@@ -67,7 +67,8 @@ jobs:
           roaming=$(cygpath -u "$APPDATA")
           mkdir -p "$roaming/Godot/export_templates"
           roaming_w=$(cygpath -w "$roaming/Godot/export_templates")
-          powershell.exe -NoProfile -Command "Expand-Archive -Path '.cache\\godot\\templates.tpz' -DestinationPath '$roaming_w' -Force"
+          cp .cache/godot/templates.tpz .cache/godot/templates.zip
+          powershell.exe -NoProfile -Command "Expand-Archive -Path '.cache\\godot\\templates.zip' -DestinationPath '$roaming_w' -Force"
           mv "$roaming/Godot/export_templates/templates" "$roaming/Godot/export_templates/${GODOT_VERSION/-stable/.stable}"
           GODOT=$(ls .cache/godot/*.exe | head -1)
           export GODOT_BIN
