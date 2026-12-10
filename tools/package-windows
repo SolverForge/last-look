@@ -25,4 +25,8 @@ for file in LastLook.exe LastLook.pck last_look.dll; do
     test -s "dist/last-look-win/$file"
 done
 cmp bin/last_look.dll dist/last-look-win/last_look.dll
-(cd dist/last-look-win && zip -q ../last-look-windows-x86_64.zip LastLook.exe LastLook.pck last_look.dll)
+(cd dist/last-look-win && \
+    case "$(uname -s)" in \
+        MINGW*|MSYS*|CYGWIN*) "$SYSTEMROOT/System32/tar.exe" -a -c -f ../last-look-windows-x86_64.zip LastLook.exe LastLook.pck last_look.dll ;; \
+        *) zip -q ../last-look-windows-x86_64.zip LastLook.exe LastLook.pck last_look.dll ;; \
+    esac)
