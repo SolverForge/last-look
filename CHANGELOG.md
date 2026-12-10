@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file. See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.1.3](https://github.com/SolverForge/last-look/compare/v0.1.2...v0.1.3) (2026-12-10)
+
+
+### Features
+
+* **windows:** first-class Windows build - icon, MSI installer, wine-proven ([03cc837](https://github.com/SolverForge/last-look/commit/03cc837f896b82fbff8cd8055213728edf518b86))
+
+
 ## [0.1.2](https://github.com/SolverForge/last-look/compare/v0.1.1...v0.1.2) (2026-12-10)
 
 
