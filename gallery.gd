@@ -79,7 +79,19 @@ var exposed := [0.0, 0.0, 0.0]
 var t := 0.0
 var clock_running := true
 var taken := [false, false]
-var coins := 3
+const PURSE := 10
+const PERIPHERAL := 100.0
+var coins := PURSE
+var stealth := true
+var stride_left := 0.0
+var foot_count := 0
+var veil_flash := 0.0
+var glance := [0.0,0.0,0.0]
+var heard_at := [Vector2.ZERO,Vector2.ZERO,Vector2.ZERO]
+var step_player := AudioStreamPlayer.new()
+var soles := []
+const PORTRAITS := [preload("res://assets/cordelia/cordelia-resolve.png"),preload("res://assets/cordelia/cordelia-scrutiny.png"),preload("res://assets/cordelia/cordelia-relief.png")]
+
 var lift := 0.0
 var lifting := -1
 var elapsed := 0.0
@@ -163,7 +175,7 @@ func land_noise(at: Vector2, slot: int) -> void:
 	var walk := []
 	for i in 3:
 		walk.append(hops(cells, at, guards[i]))
-	noises[slot] = {"pos": at, "age": 0, "room": room, "walk": walk}
+	noises[slot] = {"pos": at, "age": 0, "room": room, "walk": walk, "stamp": serial}
 	hop[POSTS + slot] = []
 	for b in TARGETS:
 		if b == POSTS + slot:
@@ -196,7 +208,7 @@ func nearest_open_slot() -> int:
 			return k
 	var oldest := 0
 	for k in NOISES:
-		if noises[k]["age"] > noises[oldest]["age"]:
+		if noises[k].get("stamp",-1) < noises[oldest].get("stamp",-1):
 			oldest = k
 	return oldest
 
@@ -208,6 +220,9 @@ func _ready() -> void:
 	RenderingServer.set_default_clear_color(Color("0b141b"))
 	add_child(audio)
 	add_child(song)
+	add_child(step_player)
+	for quiet in [false,true]:
+		for left in [false,true]: soles.append(make_sole(quiet,left))
 	var pcm: PackedByteArray = watch.song_pcm()
 	var wav := AudioStreamWAV.new()
 	wav.format = AudioStreamWAV.FORMAT_16_BITS
@@ -243,7 +258,12 @@ func setup(o: Dictionary) -> void:
 		angles[i] = face_of(starts[i])
 	exposed = [0.0, 0.0, 0.0]
 	taken = [false, false]
-	coins = o.get("coins", 3)
+	coins = o.get("coins", PURSE)
+	stealth = o.get("stealth",true)
+	stride_left = 4.0
+	foot_count = 0
+	veil_flash = 0.0
+	glance.fill(0.0)
 	lift = 0.0
 	lifting = -1
 	elapsed = 0.0
@@ -372,7 +392,7 @@ func throw_problem(at: Vector2) -> String:
 
 func throw_coin(at: Vector2) -> bool:
 	var why := throw_problem(at)
-	if why != "":
+	if why != "" or not coin_anim.is_empty():
 		return false
 	coins -= 1
 	var flight := clampf(p.distance_to(at) / 900.0, 0.15, 0.35)
@@ -401,7 +421,15 @@ func fly_coin(dt: float) -> void:
 	for k in noises.size():
 		if noises[k] == null:
 			noises[k] = {"pos": Vector2(-100, -100), "age": NOISE_LIFE, "room": 2, "walk": [FORBIDDEN, FORBIDDEN, FORBIDDEN]}
+	# Reusing a noise slot must not relocate a guard's last known post.
+	for i in 3:
+		if starts[i] == POSTS+slot:
+			var near := 0
+			for j in POSTS:
+				if guards[i].distance_to(POST_POS[j]) < guards[i].distance_to(POST_POS[near]): near = j
+			starts[i] = near
 	land_noise(at, slot)
+	chirp(1910,0.17)
 	serial += 1
 	pending = []
 	pending_serial = -1
@@ -434,7 +462,7 @@ func ray_len(o: Vector2, dir: Vector2, dist: float) -> float:
 func sees(i: int, target: Vector2) -> bool:
 	var g: Vector2 = guards[i]
 	var d := g.distance_to(target)
-	return watch.in_cone(g, Vector2.from_angle(angles[i]), target, SIGHT, cos(HALF_ANGLE)) \
+	return ((not stealth and d < PERIPHERAL) or watch.in_cone(g, Vector2.from_angle(angles[i]), target, SIGHT, cos(HALF_ANGLE))) \
 		and ray_len(g, g.direction_to(target), d) + 0.01 >= d
 
 
@@ -459,19 +487,30 @@ func step(dt: float, d: Vector2, interact: bool) -> void:
 		t += dt
 		if t >= BEAT:
 			boundary()
+	veil_flash = maxf(0.0, veil_flash-dt)
+	var before := p
 	moving = d.length_squared() > 0.0
 	if moving:
 		d = d.normalized()
 		facing = d.angle()
 		gait += dt * 12.0
-		var x := p + Vector2(d.x, 0) * SPEED * dt * 0.8
+		var x := p + Vector2(d.x, 0) * SPEED * dt * (0.8 if stealth else 1.15)
 		if legal(x):
 			p = x
-		var y := p + Vector2(0, d.y) * SPEED * dt * 0.8
+		var y := p + Vector2(0, d.y) * SPEED * dt * (0.8 if stealth else 1.15)
 		if legal(y):
 			p = y
+	var travelled := before.distance_to(p)
+	if travelled > 0.001:
+		stride_left -= travelled
+		if stride_left <= 0:
+			footfall()
+			stride_left += 32.0 if stealth else 40.0
 	move_guards(dt)
 	for i in 3:
+		if glance[i] > 0:
+			glance[i] -= dt
+			angles[i] = lerp_angle(angles[i], guards[i].direction_to(heard_at[i]).angle(),0.55)
 		exposed[i] = exposed[i] + dt if sees(i, p) else 0.0
 		if exposed[i] >= EXPOSURE or guards[i].distance_to(p) < CONTACT:
 			finish(false)
@@ -517,6 +556,40 @@ func save_settings() -> void:
 	cfg.set_value("record", "seconds", best_time)
 	cfg.save("user://record.cfg")
 
+
+# Heel strike, toe scrape, and one short reflection off the marble.
+func make_sole(quiet: bool, left: bool) -> AudioStreamWAV:
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = 22050
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 751 if left else 911
+	var bytes := PackedByteArray()
+	bytes.resize(10584)
+	var grain := 0.0
+	for i in 5292:
+		var sec := i / 22050.0
+		grain = lerpf(grain,rng.randf_range(-1,1),0.18 if quiet else 0.52)
+		var tap := sin(TAU*(82.0 if left else 94.0)*sec + 1.8*(1-exp(-60*sec)))*exp(-38*sec)
+		var scrape := grain * (exp(-53*sec) + 0.55*exp(-absf(sec-0.065)*52))
+		var sample := (0.52*tap + scrape*0.68)*minf(1,sec*550)
+		if i >= 1350: sample += bytes.decode_s16((i-1350)*2)/32768.0*0.16
+		bytes.encode_s16(i*2,int(clampf(sample,-1,1)*28000))
+	wav.data = bytes
+	return wav
+
+func footfall() -> void:
+	foot_count += 1
+	step_player.stream = soles[(2 if stealth else 0) + foot_count%2]
+	step_player.volume_db = linear_to_db(maxf(0.00001,volumes[1])) - (12 if stealth else 1)
+	step_player.play()
+	if not stealth:
+		for i in 3:
+			var ear: Vector2 = guards[i]
+			var d := ear.distance_to(p)
+			if d < 165 and ray_len(ear,ear.direction_to(p),d)+0.01 >= d:
+				heard_at[i] = p
+				glance[i] = 0.8
 
 func chirp(hz: float, seconds: float) -> void:
 	if volumes[1] <= 0:
@@ -586,6 +659,10 @@ func key(k: int) -> void:
 		return
 	match k:
 		KEY_ESCAPE: screen("pause")
+		KEY_SHIFT:
+			stealth = not stealth
+			veil_flash = 0.45
+			chirp(390 if stealth else 610,0.09)
 		KEY_TAB: cycle_aim()
 		KEY_SPACE: throw_coin(aim)
 
@@ -648,7 +725,14 @@ func _draw() -> void:
 	draw_street()
 	for c in CASES:
 		draw_rect(c.grow(3), Color(0, 0, 0, 0.25))
-		draw_rect(c, Color(0.75, 0.92, 0.95, 0.28))
+		draw_rect(c, Color("384341"))
+		draw_rect(c.grow(-3),Color("34232c"))
+		var pin: Vector2 = c.get_center()-Vector2(12,0)
+		for j in 3:
+			var at := pin+Vector2(j*12,0)
+			draw_arc(at,4.2,0,TAU,16,GOLD,1.4,true)
+			draw_circle(at+Vector2.UP*3,2,Color("c3ded5"),true,-1,true)
+		draw_colored_polygon(PackedVector2Array([c.position+Vector2(3,2),c.position+Vector2(24,2),c.position+Vector2(10,24),c.position+Vector2(3,24)]),Color(0.8,0.98,1.0,0.17))
 		draw_rect(c, Color(0.85, 0.96, 1.0, 0.7), false, 1.5)
 	draw_jewels()
 	draw_cones()
@@ -666,6 +750,12 @@ func _draw() -> void:
 func draw_street() -> void:
 	draw_rect(Rect2(470, 566, 84, 18), Color("19303a"))
 	draw_rect(Rect2(470, 566, 84, 3), Color("7fd0b8"))
+	if haul() > 0:
+		var glow := 0.4+0.4*sin(elapsed*3)
+		for dx in [-34,34]:
+			var beacon := Vector2(512+dx,559)
+			draw_circle(beacon,6,Color(OK_GREEN,glow*0.35),true,-1,true)
+			draw_circle(beacon,2.4,OK_GREEN,true,-1,true)
 	centered(Vector2(512, 574), "EXIT", 11, Color("7fd0b8"))
 
 
@@ -699,6 +789,9 @@ func draw_jewels() -> void:
 		draw_colored_polygon(gem, JEWEL_COLORS[j])
 		draw_polyline(PackedVector2Array([gem[0], gem[1], gem[2], gem[3], gem[4], gem[0]]), Color(1, 1, 1, 0.8), 1, true)
 		draw_line(gem[1], gem[4], Color(1, 1, 1, 0.6), 1, true)
+		var flash := pow(maxf(0.0,sin(elapsed*1.6+j*2)),14)
+		for axis in [Vector2.RIGHT, Vector2.DOWN]:
+			draw_line(gem[2]-axis*6*flash,gem[2]+axis*6*flash,Color(PAPER,flash),1.2,true)
 
 
 func cone(i: int) -> PackedVector2Array:
@@ -714,6 +807,13 @@ func draw_cones() -> void:
 	for i in 3:
 		var poly := cone(i)
 		var hot: bool = exposed[i] > 0.0
+		if not stealth:
+			var fringe := PackedVector2Array()
+			for k in 48:
+				var ray := Vector2.from_angle(TAU*k/48.0)
+				fringe.append(guards[i]+ray*ray_len(guards[i],ray,PERIPHERAL))
+			draw_colored_polygon(fringe, Color(GUARD_COLORS[i],0.07))
+			draw_polyline(fringe+PackedVector2Array([fringe[0]]),Color(GUARD_COLORS[i],0.20),1,true)
 		draw_colored_polygon(poly, Color(DANGER if hot else GUARD_COLORS[i], 0.30 if hot else 0.16))
 		draw_polyline(poly + PackedVector2Array([poly[0]]), Color(GUARD_COLORS[i], 0.55), 1, true)
 
@@ -723,7 +823,8 @@ func draw_noises() -> void:
 		if n == null or n["age"] >= NOISE_LIFE:
 			continue
 		var c: Vector2 = n["pos"]
-		var pulse := 16 + 5 * sin(elapsed * 7)
+		var pulse := 8 + fmod(elapsed * 27.0,21.0)
+		draw_circle(c,3,GOLD,true,-1,true)
 		draw_arc(c, pulse, 0, TAU, 32, Color("ff9a3c", 1.0 - float(n["age"]) / NOISE_LIFE), 3, true)
 		draw_arc(c, pulse + 8, 0, TAU, 32, Color("ff9a3c", 0.4), 2, true)
 
@@ -762,6 +863,9 @@ func draw_guards() -> void:
 		draw_circle(g + front * 2.0, 6.0, Color("2b353d"))
 		draw_line(g + front * 2 + side * 6, g + front * 2 - side * 6, Color("141d23"), 2.5, true)
 		draw_circle(g - front * 6, 2.4, GUARD_COLORS[i], true, -1.0, true)
+		if glance[i] > 0:
+			var az := g.direction_to(heard_at[i]).angle()
+			draw_arc(g,19+(0.8-glance[i])*5,az-0.44,az+0.44,12,Color(GOLD,glance[i]),2,true)
 
 
 func draw_cordelia() -> void:
@@ -771,8 +875,10 @@ func draw_cordelia() -> void:
 	var stride := sin(gait) * 4.0 if moving else 0.0
 	draw_line(Vector2(-9 + stride, -5), Vector2(1 + stride, -5), INK, 5, true)
 	draw_line(Vector2(-9 - stride, 5), Vector2(1 - stride, 5), INK, 5, true)
-	draw_texture_rect(THIEF, Rect2(-22, -22, 44, 44), false)
+	draw_texture_rect(THIEF, Rect2(-22, -22, 44, 44), false,Color(0.78,0.93,1,0.78) if stealth else Color.WHITE)
 	draw_set_transform(Vector2.ZERO)
+	if veil_flash > 0:
+		draw_arc(p,18+(0.45-veil_flash)*50,0,TAU,48,Color(OK_GREEN if stealth else GOLD,veil_flash*2),1.8,true)
 	var worst: float = exposed.max()
 	if worst > 0:
 		draw_arc(p, 24, -PI / 2, -PI / 2 + TAU * minf(1.0, worst / EXPOSURE), 32, DANGER, 4, true)
@@ -819,7 +925,7 @@ func screen(next: String) -> void:
 
 func begin(practice: bool) -> void:
 	guided = practice
-	setup({"pos":Vector2(300,430)} if practice else {})
+	setup({"pos":Vector2(300,430),"stealth":false} if practice else {})
 	screen("play")
 
 func choices() -> Array:
@@ -870,6 +976,9 @@ func draw_menu() -> void:
 		draw_rect(Rect2(0,0,1024,576),Color(0.018,0.042,0.055,0.82))
 	var heading: String = {"title":"LAST LOOK", "pause":"Paused", "sound":"Sound", "caught":"Spotted", "escaped":"Clean getaway"}[status]
 	text(Vector2(76,260),heading,76,PAPER,false)
+	if status in ["escaped","caught"]:
+		draw_portrait(Vector2(768,280),91,2 if status == "escaped" else 1)
+		text(Vector2(83,297),"%d / 7 jewels by value    ·    %d coins used    ·    %.1f s" % [haul(),PURSE-coins,elapsed],15,GOLD,false)
 	var labels := choices()
 	for i in labels.size():
 		var y := 343+i*40
@@ -881,18 +990,50 @@ func draw_menu() -> void:
 			draw_circle(Vector2(214+160*volumes[i],y-7),6,GOLD,true,-1,true)
 
 func draw_inventory() -> void:
-	for i in 3:
-		var c := Vector2(42 + i*15,38)
-		draw_circle(c,6,INK,true,-1,true)
-		draw_arc(c,5,0,TAU,24,GOLD if i<coins else MUTED,2,true)
+	draw_portrait(Vector2(45,47),26,1 if stealth else 0)
+	var cpos := Vector2(86,39)
+	draw_circle(cpos,7,INK,true,-1,true)
+	draw_arc(cpos,6,0,TAU,32,GOLD,2,true)
+	text(cpos+Vector2(12,6),str(coins),19,PAPER)
+	text(Vector2(78,64),"Sneaking" if stealth else "Running",12,OK_GREEN if stealth else GOLD)
 	for i in 2:
 		var c := Vector2(958 + i*18,38)
 		var shape := PackedVector2Array([c+Vector2.UP*8,c+Vector2.RIGHT*6,c+Vector2.DOWN*8,c+Vector2.LEFT*6])
 		draw_colored_polygon(shape,JEWEL_COLORS[i] if taken[i] else INK)
 		draw_polyline(shape+PackedVector2Array([shape[0]]),JEWEL_COLORS[i],1,true)
-	if guided and haul()==0 and coins==3:
-		var c := Vector2(240,300)
-		draw_arc(c,13+3*sin(elapsed*3),0,TAU,32,GOLD,2,true)
-		centered(c+Vector2(0,-24),"Click to toss",13,GOLD)
-	elif guided and not taken[0] and lifting < 0: centered(JEWELS[0]+Vector2(0,-28),"Lift the emerald",13,PAPER)
-	elif guided and taken[0] and p.distance_to(STREET)>30: centered(STREET-Vector2(0,26),"Escape",13,PAPER)
+	if guided: draw_practice()
+
+func draw_portrait(c: Vector2,r: float,expression: int) -> void:
+	var shape := PackedVector2Array()
+	var uv := PackedVector2Array()
+	for i in 64:
+		var dir := Vector2.from_angle(TAU*i/64.0)
+		shape.append(c+dir*r)
+		uv.append(Vector2(0.5,0.5)+dir*0.5)
+	draw_circle(c,r+3,INK,true,-1,true)
+	draw_polygon(shape,PackedColorArray([Color.WHITE]),uv,PORTRAITS[expression])
+	draw_arc(c,r+1,0,TAU,64,OK_GREEN if expression==1 else GOLD,1.4,true)
+
+func practice_cue() -> Array:
+	var door: Vector2 = POST_POS[EMERALD_DOOR]
+	if haul() > 0: return [STREET,"Street exit · E to leave"]
+	if not stealth: return [p,"Shift · sneak past the watch"]
+	if lifting >= 0: return [] # the jewel has its own hold prompt
+	if p.x < door.x-10: return [JEWELS[0],"Stand beside the emerald"]
+	if not coin_anim.is_empty() or pending_serial != serial: return []
+	var clear := true
+	for i in 3:
+		if guards[i].distance_to(door)<40 or sees(i,door): clear = false
+	if clear: return [door,"Door clear · move with WASD"]
+	for i in 3:
+		if ends[i]>=POSTS and guards[i].distance_to(door)<40 and target_pos(ends[i]).distance_to(door)>40:
+			return [door,"Wait for the guard to leave"]
+	if coins == 0: return [door,"Watch the cones for an opening"]
+	return [Vector2(240,300),"Click here · draw the guard away" if coins==PURSE else "Still covered · lure him farther"]
+
+func draw_practice() -> void:
+	var cue := practice_cue()
+	if cue.is_empty(): return
+	var c: Vector2 = cue[0]
+	if c != p: draw_arc(c,14+2*sin(elapsed*3),0,TAU,32,Color(GOLD,0.8),1.4,true)
+	centered(Vector2(clampf(c.x,122,902),clampf(c.y-30,95,540)),cue[1],14,GOLD)

@@ -6,12 +6,39 @@ extends "res://tests/harness.gd"
 func run() -> void:
 	await quiet_watch_never_leaves_a_jewel()
 	await controls_throw_coins_anywhere()
+	await stealth_and_marble()
 	await a_coin_only_b_hears_empties_the_emerald()
 	await the_vault_opens_only_when_a_is_pulled()
 	g.queue_free()
 	await process_frame
 	quit(1 if failed else 0)
 
+
+func stealth_and_marble() -> void:
+	await fresh({"pos":Vector2(350,320),"clock":false})
+	g.guards[0] = Vector2(280,320)
+	g.angles[0] = PI
+	check(not g.sees(0,g.p), "sneaking outside a cone stays unseen")
+	g.key(KEY_SHIFT)
+	check(not g.stealth and g.sees(0,g.p), "running is visible outside the cone at close range")
+	g.guards[0] = Vector2(350,230)
+	check(not g.sees(0,g.p), "peripheral sight cannot pass through a wall")
+	g.guards[0] = Vector2(280,320)
+	g.step(0.05,Vector2.RIGHT,false)
+	check(g.foot_count == 1 and g.glance[0] > 0 and g.step_player.stream != null, "a real stride sounds and turns a nearby guard")
+	var loud: float = g.step_player.volume_db
+	g.key(KEY_SHIFT)
+	g.glance.fill(0.0)
+	g.stride_left = 1.0
+	g.step(0.05,Vector2.RIGHT,false)
+	check(g.foot_count == 2 and g.glance[0] == 0 and g.step_player.volume_db < loud, "sneaking softens the audible step and does not alert the guard")
+	g.step(0.1,Vector2.ZERO,false)
+	check(g.foot_count == 2,"standing still makes no steps")
+	g.begin(true)
+	check(not g.stealth and g.coins == 10 and "Shift" in g.practice_cue()[1],"practice teaches the toggle with a full purse")
+	g.key(KEY_SHIFT)
+	await settle()
+	check("Click" in g.practice_cue()[1],"practice advances to the lure on the floor")
 
 func guarded(jewel: int) -> bool:
 	for i in 3:
@@ -32,11 +59,12 @@ func quiet_watch_never_leaves_a_jewel() -> void:
 
 func controls_throw_coins_anywhere() -> void:
 	await fresh({"pos": Vector2(430, 220)})
+	check(g.coins == 10, "a new heist starts with ten coins")
 	await key(KEY_TAB)
 	var spot: Vector2 = g.aim
 	check(g.throw_problem(spot) == "", "TAB selects a throw spot in range")
 	await key(KEY_SPACE)
-	check(g.coins == 2 and not g.coin_anim.is_empty(), "SPACE throws the coin at the selected spot")
+	check(g.coins == 9 and not g.coin_anim.is_empty(), "SPACE throws the coin at the selected spot")
 	g.coin_anim = {} # land it instantly for the rest of the test
 	var click := InputEventMouseButton.new()
 	click.button_index = MOUSE_BUTTON_LEFT
@@ -44,9 +72,11 @@ func controls_throw_coins_anywhere() -> void:
 	click.position = Vector2(300, 214) # a free point, no stud anywhere
 	# Headless Godot drops synthetic mouse events; the xvfb run clicks for real.
 	g._unhandled_input(click)
-	check(g.coins == 1 and not g.coin_anim.is_empty(), "clicking any floor point throws there")
-	g.coin_anim = {}
-	await key(KEY_SPACE)
+	check(g.coins == 8 and not g.coin_anim.is_empty(), "clicking any floor point throws there")
+	land()
+	for i in 8:
+		await key(KEY_SPACE)
+		land()
 	check(g.coins == 0 and g.throw_problem(Vector2(512, 300)).contains("No coins"), "coins run out")
 
 

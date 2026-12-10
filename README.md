@@ -1,6 +1,8 @@
 # Last Look
 
-Cordelia is in a museum after hours. Two jewels, two guarded doors, a few coins. The night watch is planned by SolverForge, and the only way in is to make it plan the door open.
+Cordelia is in a museum after hours. Two jewels, two guarded doors, ten coins. The night watch is planned by SolverForge, and the only way in is to make it plan the door open.
+
+![Cordelia draws the west guard away from the emerald](artifacts/practice-heist.png)
 
 ## What SolverForge decides
 
@@ -16,7 +18,17 @@ Two guards start pinned to the jewel rooms, and the rooms they leave go stale fa
 
 Run `./play` with Godot 4.7 and Rust installed, or launch `LastLook` from the extracted Linux package. The default window is 1920×1080.
 
-**Start heist** enters the gallery. **Practice** starts near the west door with a suggested throw; the watch and your coins follow the same rules in both modes. When the coin lands, look at the other guards too. A guard may cover a door someone else left.
+**Practice** puts Cordelia beside the west gallery with ten coins. Press Shift to sneak, then click the suggested landing spot or choose your own. The doorway cue watches the guards themselves: wait until the guard moves and the cones clear, cross with WASD, hold E at the emerald, then return to the street. **Start heist** drops the cues and starts you already sneaking.
+
+**Shift toggles stealth.** Running is faster. Your heels echo on the marble, nearby guards turn toward the last step they actually heard, and the faint area around each guard shows where they can spot a runner even outside their cone. Walls block sight and footfall alerts. Sneaking quiets Cordelia’s steps and removes that near-field visibility; crossing a cone or touching a guard is still dangerous. Her portrait and stance change with the toggle.
+
+![Aiming the first throw from the west hall](artifacts/practice-aim.png)
+
+The first screenshot shows the cyan guard out of the doorway. Wait too long and the watch can close it again, as in the frame below. The extra coins let you make another opening.
+
+![The watch covers the west door again](artifacts/practice-recovery.png)
+
+Footsteps turn heads; coins change assignments. The watch can track three coin sounds at once. A fourth replaces the oldest, so ten throws give you room to recover rather than ten simultaneous distractions.
 
 Move with WASD or the arrows. Aim with the mouse and click to throw; a crossed landing ring means the throw is blocked. Tab and Space provide a keyboard alternative. Hold E beside a jewel to lift it, then use E at the street exit. Escape pauses. Music and effects have separate volume settings under Sound.
 
