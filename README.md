@@ -12,38 +12,18 @@ Every 3 seconds SolverForge re-plans all three guards at once, choosing the plan
 
 Two guards start pinned to the jewel rooms, and the rooms they leave go stale fast - so the solver is always weighing a door against a noise, and the player who reads its footprints knows exactly which gap it just priced in.
 
-## The lesson
+## Play
 
-ENTER on the title runs three short steps on the live solver:
+Run `./play` with Godot 4.7 and Rust installed, or launch `LastLook` from the extracted Linux package. The default window is 1920×1080.
 
-| 1 · Pin | 2 · Two coins | 3 · Pin and pull |
-|---|---|---|
-| ![A coin on B's own door pins him there](artifacts/2-pin.png) | ![Both door guards pinned, C three hops away](artifacts/4-pull.png) | ![The Vault heist: three coins against the watch](artifacts/6-free.png) |
-| The obvious throw, at B's door, pays him more than his room: he stays exactly where he is. | One coin is never enough - whoever stays free covers for him. Pin both door guards and C is three hops from the emerald: the room stands open. | The diamond: pin B and C where they stand, pull A with the third coin, and beat the timer on his footprints. |
+**Start heist** enters the gallery. **Practice** starts near the west door with a suggested throw; the watch and your coins follow the same rules in both modes. Watch the coloured footprints: each trail belongs to the guard wearing that colour. When the coin lands, look at the other guards too. A guard may cover a door someone else left.
 
-After the lesson, the full heist starts with both jewels and three coins. F on the title skips the lesson.
+Move with WASD or the arrows. Aim with the mouse and click to throw; a crossed landing ring means the throw is blocked. Tab and Space provide a keyboard alternative. Hold E beside a jewel to lift it, then use E at the street exit. Escape pauses. Music and effects have separate volume settings under Sound.
 
-## Play on Linux x86-64
+## Verification
 
-With Rust and Godot 4.7 installed, run `./play`. Set `GODOT_BIN` if Godot is not on PATH. The packaged build runs with `./last-look/LastLook`.
-
-| Control | Action |
-|---|---|
-| Enter | Start the lesson, continue, retry |
-| F | Full heist from the title |
-| WASD / arrows | Move |
-| Hold E | Lift a jewel; at the street door, leave with the bag |
-| Click anywhere | Throw a coin there - in range, not behind a wall |
-| Tab, then Space | Cycle a suggested spot and throw with the keyboard |
-| H | What SolverForge sees: room pays, staleness, coin values, plan cost |
-| Escape / R / M | Pause, restart, mute |
-
-Solid arrows are guards walking, with their arrival timer; a dashed ghost is the plan that just faded. The ring around a checkpoint fills as its room goes stale. Being seen for a third of a second, or touched, ends the run.
-
-## Tests
-
-- `cargo test --release --locked`: the lesson's situations solve as intended, and SolverForge reaches the exhaustive-search optimum on 120 random nights.
-- `godot --headless --path . --script tests/heist.gd` (after `./play` has imported the project): proves both jewels are unreachable without coins, exercises TAB+SPACE and free clicks, replays each trick with and without its coins on identical routes (escape against caught), and covers the whole lesson.
+- `cargo test --release --locked` compares watch assignments against exhaustive search on seeded nights.
+- `godot --headless --path . --script tests/heist.gd` exercises both theft routes with and without a decoy, plus mouse and keyboard throws.
 - `tools/package` builds the Linux archive with the native library and notices; it needs matching Godot export templates.
 
-Code: Apache-2.0. The shared geometry keeps the Grim Delver MIT notice. Kenney and Lucide notices are in `assets/`. Cordelia is a SolverForge character; her overhead sprite was drawn for this game.
+Code: Apache-2.0. Shared geometry retains the Grim Delver MIT notice. Asset notices are in `assets/`. Cordelia is a SolverForge character; her overhead sprite was drawn for this game.

@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cxkk3r2ks20dk"
-path="res://.godot/imported/hitman1_stand.png-680d29d5db22e7c268856badbe928203.ctex"
+uid="uid://svmfe62oadr8"
+path="res://.godot/imported/night-vault.svg-f759b9bc63da060ee47eda67fd2f7a38.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/kenney/hitman1_stand.png"
-dest_files=["res://.godot/imported/hitman1_stand.png-680d29d5db22e7c268856badbe928203.ctex"]
+source_file="res://assets/night-vault.svg"
+dest_files=["res://.godot/imported/night-vault.svg-f759b9bc63da060ee47eda67fd2f7a38.ctex"]
 
 [params]
 
@@ -38,3 +38,6 @@ process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
 detect_3d/compress_to=1
+svg/scale=1.0
+editor/scale_with_editor_scale=false
+editor/convert_colors_with_editor_theme=false

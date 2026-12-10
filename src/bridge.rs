@@ -5,6 +5,7 @@ use godot::prelude::*;
 use crate::domain::{ROOMS, TARGETS};
 use crate::geometry::Vec2;
 use crate::planner::{self, Plan, Situation};
+use crate::song;
 
 struct LastLook;
 
@@ -147,6 +148,18 @@ impl NightWatch {
         }
         let (hard, soft) = s.evaluate(plan);
         PackedInt32Array::from([hard as i32, soft as i32].as_slice())
+    }
+
+    /// The looped soundtrack: interleaved 16-bit little-endian stereo PCM.
+    #[func]
+    fn song_pcm(&self) -> PackedByteArray {
+        PackedByteArray::from(song::pcm().as_slice())
+    }
+
+    /// Sample rate of `song_pcm`.
+    #[func]
+    fn song_rate(&self) -> i32 {
+        song::SAMPLE_RATE as i32
     }
 
     /// Directional sight test shared with Grim Delver's stealth model.

@@ -47,7 +47,6 @@ const WALK_CAP := 2
 const EARSHOT := 520.0
 const COIN_PAYS := [60, 40, 20]
 const NOISE_LIFE := 3 # beats a coin stays audible
-const LETTERS := ["A", "B", "C"]
 const GUARD_COLORS := [Color("f2c14e"), Color("7fd6e8"), Color("e58f8f")]
 const GUARD_STARTS := [VAULT_DOOR, EMERALD_DOOR, ROT_E]
 const BEAT := 3.0
@@ -87,12 +86,9 @@ var coins := 3
 var lift := 0.0
 var lifting := -1
 var elapsed := 0.0
-var hint := ""
 var coin_anim := {} # {from, to, t} while a thrown coin is in the air
-var replan_note := "" # one line on what the last coin changed
 var best := 0
 var best_time := 0.0
-var muted := false
 var cfg := ConfigFile.new()
 var audio := AudioStreamPlayer.new()
 var hop := [] # hop[target][target], 0..2 or FORBIDDEN
@@ -209,14 +205,29 @@ func nearest_open_slot() -> int:
 
 
 # ---------------------------------------------------------------- lifecycle
+var song := AudioStreamPlayer.new()
+
 func _ready() -> void:
 	RenderingServer.set_default_clear_color(Color("0b141b"))
 	add_child(audio)
+	add_child(song)
+	var pcm: PackedByteArray = watch.song_pcm()
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.stereo = true
+	wav.mix_rate = watch.song_rate()
+	wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	wav.loop_end = pcm.size() / 4 # frames of 2 channels x 2 bytes
+	wav.data = pcm
+	song.stream = wav
+	song.volume_db = -7.0
+	song.play()
 	build_hop_matrix()
 	if cfg.load("user://record.cfg") == OK:
 		best = int(cfg.get_value("record", "haul", 0))
 		best_time = float(cfg.get_value("record", "seconds", 0.0))
-		muted = bool(cfg.get_value("sound", "mute", false))
+		for i in 2: volumes[i] = clampf(float(cfg.get_value("audio", str(i), volumes[i])),0,1)
+	apply_mix()
 	setup({})
 
 
@@ -242,10 +253,8 @@ func setup(o: Dictionary) -> void:
 	t = 0.0
 	clock_running = o.get("clock", true)
 	coin_anim = {}
-	replan_note = ""
 	faded = []
 	fade_t = 1.0
-	hint = o.get("hint", "Take a jewel and leave by the street door.")
 	pending = []
 	pending_serial = -1
 	in_flight = false
@@ -315,8 +324,6 @@ func poll() -> void:
 			return # still solving; keep in_flight
 		in_flight = false
 		if flight_serial == serial:
-			if replan_note == "":
-				note_replan(r)
 			faded = ends.duplicate()
 			fade_t = 0.0
 			pending = Array(r)
@@ -325,15 +332,6 @@ func poll() -> void:
 				ends[gi] = r[gi]
 	if not in_flight and pending_serial != serial:
 		request()
-
-
-func note_replan(r: Array) -> void:
-	var moved := []
-	for g in 3:
-		if r[g] != ends[g]:
-			var where: String = ("the coin" if r[g] >= POSTS else POST_NAMES[r[g]])
-			moved.append("%s walks to %s" % [LETTERS[g], where])
-	replan_note = "The watch re-planned: %s." % ", ".join(moved) if not moved.is_empty() else ""
 
 
 func boundary() -> void:
@@ -367,15 +365,8 @@ func boundary() -> void:
 
 # ---------------------------------------------------------------- coins
 func throw_problem(at: Vector2) -> String:
-	if chapter > 0 and stage != "throw":
-		return "Not now."
-	if chapter > 0 and thrown < required_regions.size():
-		var ok := false
-		for reg in required_regions:
-			if at.distance_to(reg.position) <= reg.size.x:
-				ok = true
-		if not ok:
-			return "In this step: %s." % required_hint
+	if not FLOOR.has_point(at):
+		return "Outside gallery"
 	if coins <= 0:
 		return "No coins left."
 	var d: float = p.distance_to(at)
@@ -389,15 +380,11 @@ func throw_problem(at: Vector2) -> String:
 func throw_coin(at: Vector2) -> bool:
 	var why := throw_problem(at)
 	if why != "":
-		hint = why
 		return false
 	coins -= 1
 	var flight := clampf(p.distance_to(at) / 900.0, 0.15, 0.35)
 	coin_anim = {"from": p, "dir": p.direction_to(at), "dist": p.distance_to(at), "t": 0.0, "land": flight}
-	hint = ""
 	chirp(1350, 0.12)
-	if chapter > 0:
-		lesson_after_throw()
 	return true
 
 
@@ -422,12 +409,10 @@ func fly_coin(dt: float) -> void:
 		if noises[k] == null:
 			noises[k] = {"pos": Vector2(-100, -100), "age": NOISE_LIFE, "room": 2, "walk": [FORBIDDEN, FORBIDDEN, FORBIDDEN]}
 	land_noise(at, slot)
-	replan_note = ""
 	serial += 1
 	pending = []
 	pending_serial = -1
 	poll()
-	hint = "The watch heard a coin%s." % (" in %s" % ROOM_NAMES[noises[slot]["room"]])
 	coin_anim = {}
 
 
@@ -474,10 +459,8 @@ func move_guards(dt: float) -> void:
 func step(dt: float, d: Vector2, interact: bool) -> void:
 	poll()
 	fly_coin(dt)
-	if chapter > 0:
-		lesson_tick()
 	fade_t = minf(1.0, fade_t + dt / 0.6)
-	if status != "play" or stage in ["predict", "debrief"]:
+	if status != "play":
 		return
 	elapsed += dt
 	if clock_running:
@@ -499,7 +482,6 @@ func step(dt: float, d: Vector2, interact: bool) -> void:
 	for i in 3:
 		exposed[i] = exposed[i] + dt if sees(i, p) else 0.0
 		if exposed[i] >= EXPOSURE or guards[i].distance_to(p) < CONTACT:
-			hint = "Guard %s caught you." % LETTERS[i]
 			finish(false)
 			return
 	if interact and p.distance_to(STREET) < 30.0 and haul() > 0:
@@ -517,7 +499,6 @@ func step(dt: float, d: Vector2, interact: bool) -> void:
 		if lift >= LIFT:
 			taken[near] = true
 			lift = 0.0
-			hint = "%s in the bag. Leave by the street door, or try for more." % JEWEL_NAMES[near]
 			chirp(850, 0.13)
 
 
@@ -530,7 +511,7 @@ func haul() -> int:
 
 
 func finish(win: bool) -> void:
-	status = "escaped" if win else "caught"
+	screen("escaped" if win else "caught")
 	if win and (haul() > best or (haul() == best and elapsed < best_time)):
 		best = haul()
 		best_time = elapsed
@@ -539,14 +520,14 @@ func finish(win: bool) -> void:
 
 
 func save_settings() -> void:
-	cfg.set_value("sound", "mute", muted)
+	for i in 2: cfg.set_value("audio", str(i), volumes[i])
 	cfg.set_value("record", "haul", best)
 	cfg.set_value("record", "seconds", best_time)
 	cfg.save("user://record.cfg")
 
 
 func chirp(hz: float, seconds: float) -> void:
-	if muted:
+	if volumes[1] <= 0:
 		return
 	var wav := AudioStreamWAV.new()
 	wav.mix_rate = 16000
@@ -583,11 +564,17 @@ const PLAY_AREA := Rect2(0, 0, 1024, STRIP_Y)
 func _unhandled_input(e: InputEvent) -> void:
 	if e is InputEventMouse:
 		var at: Vector2 = make_input_local(e).position
+		if status != "play":
+			var idx := menu_hit(at)
+			if idx >= 0:
+				selected = idx
+				if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
+					if status == "sound" and idx < 2: adjust(idx, (at.x - 214.0) / 160.0)
+					else: choose(idx)
+			return
 		aim = at
 		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT and status == "play" and coin_anim.is_empty():
-			if not PLAY_AREA.has_point(at):
-				hint = "Throw onto the museum floor."
-			else:
+			if PLAY_AREA.has_point(at):
 				throw_coin(at)
 	if not (e is InputEventKey) or not e.pressed or e.echo:
 		return
@@ -597,57 +584,30 @@ func _unhandled_input(e: InputEvent) -> void:
 var aim := Vector2.ZERO
 
 func key(k: int) -> void:
-	if lesson_key(k):
+	if status != "play":
+		if k in [KEY_DOWN, KEY_S]: selected = posmod(selected + 1, choices().size())
+		elif k in [KEY_UP, KEY_W]: selected = posmod(selected - 1, choices().size())
+		elif status == "sound" and selected < 2 and k in [KEY_LEFT,KEY_RIGHT]: adjust(selected, volumes[selected] + (0.1 if k == KEY_RIGHT else -0.1))
+		elif k in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE]: choose(selected)
+		elif k == KEY_ESCAPE and status == "pause": screen("play")
+		elif k == KEY_ESCAPE and status == "sound": screen(return_to)
 		return
 	match k:
-		KEY_ENTER, KEY_KP_ENTER:
-			if status == "title":
-				start_chapter(1)
-			elif status in ["caught", "escaped"]:
-				setup({})
-				status = "play"
-		KEY_F:
-			if status == "title":
-				chapter = 0
-				setup({})
-				status = "play"
-		KEY_TAB:
-			if status == "play":
-				cycle_aim()
-		KEY_SPACE:
-			if status == "play":
-				throw_coin(aim)
-		KEY_R:
-			if chapter > 0:
-				start_chapter(chapter)
-			else:
-				setup({})
-				status = "play"
-		KEY_H:
-			numbers = not numbers
-		KEY_M:
-			muted = not muted
-			save_settings()
-		KEY_ESCAPE:
-			if status == "play":
-				status = "pause"
-			elif status == "pause":
-				status = "play"
+		KEY_ESCAPE: screen("pause")
+		KEY_TAB: cycle_aim()
+		KEY_SPACE: throw_coin(aim)
 
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and status == "play":
-		status = "pause"
+		screen("pause")
 
 
 func _physics_process(dt: float) -> void:
 	queue_redraw()
+	title_t += dt
 	if status != "play":
 		poll()
-		return
-	if chapter > 0 and stage in ["predict", "debrief"]:
-		poll()
-		lesson_tick()
 		return
 	var d := Vector2(
 		int(Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT)) - int(Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT)),
@@ -656,7 +616,6 @@ func _physics_process(dt: float) -> void:
 
 # ---------------------------------------------------------------- drawing
 const THIEF := preload("res://assets/cordelia/overhead.svg")
-const GUARD := preload("res://assets/kenney/hitman1_stand.png")
 const FLOOR_ART := preload("res://assets/glass-wing.svg")
 const INK := Color("0b141b")
 const PAPER := Color("eee8da")
@@ -664,8 +623,12 @@ const GOLD := Color("e0b96a")
 const MUTED := Color("9fb0ab")
 const DANGER := Color("e0563f")
 const OK_GREEN := Color("8fe0a0")
-var numbers := false
-
+var title_t := 0.0
+var selected := 0
+var return_to := "title"
+var volumes := [0.7, 0.85]
+var guided := false
+const VAULT_ART := preload("res://assets/night-vault.svg")
 
 func font() -> Font:
 	return ThemeDB.fallback_font
@@ -682,21 +645,19 @@ func centered(at: Vector2, s: String, size: int, col: Color = PAPER) -> void:
 	text(at - Vector2(w / 2, 0), s, size, col)
 
 
-func arrow(a: Vector2, b: Vector2, col: Color, dashed: bool, width := 2.5) -> void:
-	if a.distance_to(b) < 4:
-		return
+func trail(a: Vector2, b: Vector2, col: Color) -> void:
 	var dir := a.direction_to(b)
-	var tip := b - dir * 15
-	var tail := a + dir * 14
-	if dashed:
-		draw_dashed_line(tail, tip, col, width, 7, true)
-	else:
-		draw_line(tail, tip, col, width, true)
-	var n := dir.orthogonal()
-	draw_colored_polygon(PackedVector2Array([tip + dir * 9, tip - dir * 3 + n * 6, tip - dir * 3 - n * 6]), col)
+	var side := dir.orthogonal()
+	var count := floori((a.distance_to(b)-15.0)/13.0)
+	for k in range(1, count+1):
+		var foot := a + dir*(k*13.0+5.0) + side*(2.5 if k%2 else -2.5)
+		draw_line(foot-dir*2.7,foot+dir*2.7,col,2.4,true)
 
 
 func _draw() -> void:
+	if status == "title" or (status == "sound" and return_to == "title"):
+		draw_menu()
+		return
 	draw_texture_rect(FLOOR_ART, Rect2(0, 0, 1024, STRIP_Y), false)
 	draw_street()
 	for c in CASES:
@@ -707,24 +668,20 @@ func _draw() -> void:
 	draw_cones()
 	draw_noises()
 	draw_footprints()
-	draw_checkpoints()
 	for i in WALLS.size():
 		draw_wall(WALLS[i], i == WALLS.size() - 1)
 	draw_guards()
 	draw_cordelia()
 	draw_coin()
 	draw_aim()
-	if numbers:
-		draw_numbers()
-	draw_lesson()
-	draw_strip()
-	draw_overlay()
+	if status == "play": draw_inventory()
+	else: draw_menu()
 
 
 func draw_street() -> void:
 	draw_rect(Rect2(470, 566, 84, 18), Color("19303a"))
 	draw_rect(Rect2(470, 566, 84, 3), Color("7fd0b8"))
-	centered(Vector2(512, 581), "STREET", 11, Color("7fd0b8"))
+	centered(Vector2(512, 574), "EXIT", 11, Color("7fd0b8"))
 
 
 func draw_wall(r: Rect2, sculpture: bool) -> void:
@@ -794,49 +751,44 @@ func draw_footprints() -> void:
 		var ghost := Color(PAPER, 0.5 * (1.0 - fade_t))
 		for i in 3:
 			if faded[i] != ends[i]:
-				arrow(guards[i], target_pos(faded[i]), ghost, true, 2)
+				trail(guards[i], target_pos(faded[i]), ghost)
 	for i in 3:
 		var col: Color = GUARD_COLORS[i]
 		var goal := target_pos(ends[i])
-		arrow(guards[i], goal, col, false, 3)
-		var eta: float = guards[i].distance_to(goal) / SPEED
-		centered((guards[i] + goal) / 2 + Vector2(0, -8), "%.1f" % eta, 11, col)
-
-
-func draw_checkpoints() -> void:
-	for i in POSTS:
-		var c: Vector2 = POST_POS[i]
-		var room: int = ROOM_OF[i]
-		var pay: int = WEIGHT[room] * (1 + stale[room])
-		var loud := false
-		for n in noises:
-			if n != null and n["age"] < NOISE_LIFE and n["walk"].min() < FORBIDDEN and n["pos"].distance_to(c) < 30.0:
-				loud = true
-		draw_circle(c, 12, Color(0.05, 0.08, 0.1, 0.8))
-		draw_arc(c, 12, 0, TAU, 28, GOLD if room < 2 else MUTED, 2, true)
-		if stale[room] > 0:
-			draw_arc(c, 15, -PI / 2, -PI / 2 + TAU * float(stale[room]) / STALE_CAP, 24, DANGER, 2, true)
-		centered(c + Vector2(0, 5), str(pay), 12, Color("ffb35c") if stale[room] >= 4 else PAPER)
+		trail(guards[i], goal, Color(col,0.82))
 
 
 func draw_coin() -> void:
 	if coin_anim.is_empty():
 		return
 	var k: float = coin_anim["t"] / coin_anim["land"]
-	var at: Vector2 = coin_anim["from"].lerp(coin_anim["to"], minf(1.0, k * 1.15))
+	var at: Vector2 = coin_anim["from"] + coin_anim["dir"] * coin_anim["dist"] * k + Vector2.UP * sin(PI*k) * minf(30.0,coin_anim["dist"]*0.1)
 	draw_circle(at, 5, GOLD)
 	draw_circle(at + Vector2(1, 1), 2, Color("8a6d33"))
 
 
+## The watch, drawn: dark coats, caps, and a rifle held across. Vector
+## shapes stay sharp at any window size, unlike the 33x43 pack sprite.
 func draw_guards() -> void:
 	for i in 3:
 		var g: Vector2 = guards[i]
-		draw_set_transform(g, angles[i], Vector2(1.15, 1.15))
-		draw_texture_rect(GUARD, Rect2(-16, -20, 32, 40), false)
+		draw_circle(g + Vector2(2, 4), 15.0, Color(0, 0, 0, 0.3))
+		draw_set_transform(g, angles[i], Vector2(1.0, 0.82))
+		draw_circle(Vector2.ZERO, 13.0, Color("222e38")) # coat
+		draw_circle(Vector2.ZERO, 13.0, Color(GUARD_COLORS[i], 0.14))
+		draw_circle(Vector2(-3, 9), 5.0, Color("1a242c")) # left shoulder
+		draw_circle(Vector2(-3, -9), 5.0, Color("1a242c")) # right shoulder
 		draw_set_transform(Vector2.ZERO)
-		var badge := g + Vector2(15, -17)
-		draw_circle(badge, 9, GUARD_COLORS[i])
-		centered(badge + Vector2(0, 5), LETTERS[i], 12, INK)
+		# The rifle, held across at an angle to his facing.
+		var side := Vector2.from_angle(angles[i] + PI / 2)
+		var front := Vector2.from_angle(angles[i])
+		draw_line(g + side * 5 + front * 6, g + side * 2 + front * 22, Color("101820"), 4.0, true)
+		draw_line(g + side * 5 + front * 6, g + side * 2 + front * 13, Color("2a3640"), 6.0, true)
+		# Head and cap.
+		draw_circle(g, 7.0, Color("3a4650"))
+		draw_circle(g + front * 2.0, 6.0, Color("2b353d"))
+		draw_line(g + front * 2 + side * 6, g + front * 2 - side * 6, Color("141d23"), 2.5, true)
+		draw_circle(g - front * 6, 2.4, GUARD_COLORS[i], true, -1.0, true)
 
 
 func draw_cordelia() -> void:
@@ -859,246 +811,116 @@ func draw_cordelia() -> void:
 		centered(p + Vector2(0, -28), "E  LEAVE", 12, Color("7fd0b8"))
 
 
+## Commandos-style aiming: a dotted arc from Cordelia to where the coin
+## would land (a wall cuts it short), a ring on the landing spot, and the
+## faint circle of her arm's range.
 func draw_aim() -> void:
-	if status != "play" or chapter > 0:
+	if status != "play" or aim == Vector2.ZERO or coins <= 0:
 		return
 	draw_arc(p, THROW_RANGE, 0, TAU, 64, Color(PAPER, 0.10), 1.5, true)
 	var why := throw_problem(aim)
-	if why == "Too far to throw.":
-		return
+
+	var dir := p.direction_to(aim)
+	var dist: float = minf(ray_len(p, dir, p.distance_to(aim)), minf(THROW_RANGE,p.distance_to(aim)))
+	var land := p + dir * dist
 	var col := OK_GREEN if why == "" else DANGER
-	draw_arc(aim, 16, 0, TAU, 32, col, 2, true)
-	if why != "":
-		text(aim + Vector2(20, -12), why, 12, col)
+	# A lob: the arc peaks a little above the midpoint.
+	var mid := (p + land) / 2.0 + Vector2(0, -minf(60.0, dist * 0.2))
+	var prev := p
+	for k in range(1, 25):
+		var t := k / 24.0
+		var dot := p.lerp(mid, t).lerp(mid.lerp(land, t), t)
+		if k % 2 == 1:
+			draw_circle(dot, 2.2, Color(col, 0.55))
+		prev = dot
+	draw_arc(land, 12, 0, TAU, 24, col, 2, true)
+	if why != "": draw_line(land-Vector2(7,7),land+Vector2(7,7),col,2,true)
 
 
-## H: the solver's own numbers, for the curious.
-func draw_numbers() -> void:
-	var r := Rect2(700, 20, 300, 210)
-	draw_rect(r, Color(0.03, 0.06, 0.08, 0.9))
-	draw_rect(Rect2(r.position, Vector2(r.size.x, 2)), Color("7fd0b8"))
-	text(r.position + Vector2(12, 20), "WHAT SOLVERFORGE SEES  ·  H hides", 11, Color("7fd0b8"), false)
-	var rows := []
-	for room in 4:
-		rows.append("%s  pays %d  ·  stale %d" % [ROOM_NAMES[room].capitalize(), WEIGHT[room] * (1 + stale[room]), stale[room]])
-	for n in noises:
-		if n == null or n["age"] >= NOISE_LIFE or n["walk"].min() >= FORBIDDEN:
-			continue
-		var who := []
-		for g in 3:
-			if n["walk"][g] <= WALK_CAP:
-				who.append("%s %d hop%s" % [LETTERS[g], n["walk"][g], "" if n["walk"][g] == 1 else "s"])
-		rows.append("coin in %s pays %d  ·  %s" % [ROOM_NAMES[n["room"]], COIN_PAYS[n["age"]], "  ".join(who) if not who.is_empty() else "nobody close"])
-	for g in 3:
-		var hop_cost: int = hop[starts[g]][ends[g]] if ends[g] < POSTS else FORBIDDEN
-		rows.append("%s walks %d · %s" % [LETTERS[g], hop_cost, "holds" if hop_cost == 0 else "en route"])
-	var y := 40
-	for row in rows:
-		text(r.position + Vector2(12, y), row, 11, PAPER, false)
-		y += 16
-	if pending.size() == 6:
-		text(r.position + Vector2(12, y + 2), "plan %d  ·  %d moves in %d ms" % [pending[3], pending[4], pending[5] / 1000], 11, MUTED, false)
 
 
-func draw_strip() -> void:
-	draw_rect(Rect2(0, STRIP_Y, 1024, 640 - STRIP_Y), INK)
-	draw_line(Vector2(0, STRIP_Y), Vector2(1024, STRIP_Y), Color("39484a"), 1)
-	text(Vector2(20, STRIP_Y + 22), hint, 15, PAPER, false)
-	if replan_note != "":
-		text(Vector2(20, STRIP_Y + 44), replan_note, 12, Color("ffb35c"), false)
-	text(Vector2(20, STRIP_Y + (58 if replan_note != "" else 44)), "WASD move · E lift / leave · CLICK throw a coin · H what SolverForge sees · ESC pause", 11, GOLD, false)
-	text(Vector2(744, STRIP_Y + 22), "BAG %d/7   COINS %d   BEST %d" % [haul(), coins, best], 13, PAPER, false)
-	var c := Vector2(990, STRIP_Y + 28)
-	draw_arc(c, 13, 0, TAU, 32, Color("39484a"), 4, true)
-	draw_arc(c, 13, -PI / 2, -PI / 2 + TAU * t / BEAT, 32, GOLD, 4, true)
-	text(Vector2(744, STRIP_Y + 44), "next re-plan in %.1f s" % maxf(0.0, BEAT - t), 11, MUTED, false)
+func screen(next: String) -> void:
+	status = next
+	selected = 0
+	queue_redraw()
 
+func begin(practice: bool) -> void:
+	guided = practice
+	setup({"pos":Vector2(300,430)} if practice else {})
+	screen("play")
 
-func draw_overlay() -> void:
-	if status == "play":
-		return
-	var titles := {"title": "LAST LOOK", "caught": "Caught.", "escaped": "Clean getaway.", "pause": "Paused."}
-	var lines := {
-		"title": ["Three guards, planned together by SolverForge every 3 seconds.",
-			"Rooms they don't check go stale and pull them away. A heard coin",
-			"sends whoever reaches it cheapest - and the others re-cover for him.",
-			"Read the footprints. Find the gap. Throw the coin that makes one.",
-			"", "ENTER  lesson (three short steps)     F  skip to the full heist"],
-		"caught": [hint, "", "ENTER  try again"],
-		"escaped": ["Banked %d / 7 in %.1f seconds." % [haul(), elapsed], "", "ENTER  " + ["go again", "next step", "next step", "the full heist: three coins"][chapter]],
-		"pause": ["ESC  resume   ·   R  restart   ·   H  the watch's numbers   ·   M  sound"],
-	}
-	var r := Rect2(212, 196, 600, 188)
-	draw_rect(Rect2(0, 0, 1024, STRIP_Y), Color(0.02, 0.04, 0.05, 0.55))
-	draw_rect(r, Color(0.04, 0.07, 0.09, 0.94))
-	draw_rect(Rect2(r.position, Vector2(r.size.x, 3)), GOLD)
-	text(r.position + Vector2(28, 48), titles[status], 34, PAPER, false)
-	var y := 82
-	for l in lines[status]:
-		text(r.position + Vector2(30, y), l, 15, GOLD if l.begins_with("ENTER") or l.begins_with("ESC") else PAPER, false)
-		y += 22
+func choices() -> Array:
+	match status:
+		"title": return ["Start heist", "Practice", "Sound", "Quit"]
+		"sound": return ["Music", "Effects", "Back"]
+		"pause": return ["Resume", "Sound", "Restart", "Leave heist"]
+		"caught": return ["Retry", "Main menu"]
+		_: return ["Play again", "Main menu"]
 
-# ---------------------------------------------------------------- lesson
-## The lesson runs on the real watch. Each chapter scripts one coin: where it
-## must land, what the guards do about it, and what Cordelia should steal.
-var chapter := 0 # 0 free heist, 1..3 lesson
-var stage := "throw" # throw, debrief, run
-var required_regions := [] # {centre, radius} circles the coins must land in
-var required_hint := ""
-var thrown := 0
-var guess := -1
+func choose(idx: int) -> void:
+	match choices()[idx]:
+		"Start heist", "Play again": begin(false)
+		"Practice": begin(true)
+		"Restart", "Retry": begin(guided)
+		"Sound":
+			return_to = status
+			screen("sound")
+		"Music", "Effects": adjust(idx, fmod(volumes[idx]+0.25,1.25))
+		"Back": screen(return_to)
+		"Resume": screen("play")
+		"Quit": get_tree().quit()
+		_: screen("title")
 
+func adjust(i: int, amount: float) -> void:
+	volumes[i] = clampf(amount,0,1)
+	apply_mix()
+	save_settings()
+	if i == 1: chirp(630,0.07)
 
-func start_chapter(n: int) -> void:
-	chapter = n
-	guess = -1
-	required_regions = []
-	required_hint = ""
-	thrown = 0
-	match n:
-		1:
-			setup({"pos": Vector2(300, 430), "coins": 1, "clock": false,
-				"hint": "Click just beside B, at his own door."})
-			required_regions = [Rect2(Vector2(189, 275), Vector2(40, 0))]
-			required_hint = "the Emerald doorway"
-		2:
-			setup({"pos": Vector2(300, 430), "coins": 2, "clock": false,
-				"hint": "Pin B at his door, then walk east and pin A at the Vault door."})
-			required_regions = [Rect2(Vector2(189, 275), Vector2(30, 0)),
-				Rect2(Vector2(512, 143), Vector2(30, 0))]
-			required_hint = "B's door, then the Vault door"
-		3:
-			setup({"pos": Vector2(430, 220), "coins": 2, "stale": [0, 0, 6, 1],
-				"clock": false, "hint": "Click the hall north of the partition, a step from A."})
-			required_regions = [Rect2(Vector2(330, 180), Vector2(30, 0))]
-			required_hint = "the hall north of the partition"
-	stage = "throw"
-	status = "play"
+func apply_mix() -> void:
+	song.volume_db = linear_to_db(maxf(0.00001,volumes[0])) - 4.0
+	audio.volume_db = linear_to_db(maxf(0.00001,volumes[1]))
 
+func menu_hit(at: Vector2) -> int:
+	if at.x < 72 or at.x > 402: return -1
+	var i := floori((at.y-315)/40)
+	return i if i >= 0 and i < choices().size() else -1
 
-func lesson_after_throw() -> void:
-	thrown += 1
-	if thrown < required_regions.size():
-		hint = "Now the next coin: %s." % required_hint
-		return
-	stage = "wait_plan"
-	clock_running = false
-
-
-func lesson_tick() -> void:
-	if stage != "wait_plan" or pending_serial != serial or pending.size() != 6:
-		return
-	if chapter < 3:
-		stage = "debrief"
-		hint = "ENTER  continue"
+func draw_menu() -> void:
+	if status == "title" or (status == "sound" and return_to == "title"):
+		draw_texture_rect(VAULT_ART,Rect2(0,0,1024,576),false)
+		var shine := pow(maxf(0,sin(title_t*1.6)),9)
+		var tip := Vector2(751,249)
+		for dir in [Vector2.RIGHT, Vector2.DOWN]:
+			draw_line(tip-dir*14*shine,tip+dir*14*shine,Color(PAPER,shine),1.2,true)
 	else:
-		stage = "predict"
-		hint = "Who ends up covering the Vault?   1  A    2  B    3  C    4  nobody"
+		draw_rect(Rect2(0,0,1024,576),Color(0.018,0.042,0.055,0.82))
+	var heading: String = {"title":"LAST LOOK", "pause":"Paused", "sound":"Sound", "caught":"Spotted", "escaped":"Clean getaway"}[status]
+	text(Vector2(82,185),"T H E   G L A S S   W I N G",13,GOLD,false)
+	text(Vector2(76,260),heading,76,PAPER,false)
+	var labels := choices()
+	for i in labels.size():
+		var y := 343+i*40
+		if i == selected:
+			draw_colored_polygon(PackedVector2Array([Vector2(82,y-13),Vector2(90,y-7),Vector2(82,y-1)]),GOLD)
+		text(Vector2(105,y), labels[i],22,PAPER if i==selected else MUTED,false)
+		if status == "sound" and i<2:
+			draw_line(Vector2(214,y-7),Vector2(374,y-7),MUTED,2,true)
+			draw_circle(Vector2(214+160*volumes[i],y-7),6,GOLD,true,-1,true)
 
-
-func lesson_key(k: int) -> bool:
-	if chapter == 0:
-		return false
-	if stage == "debrief" and k in [KEY_ENTER, KEY_KP_ENTER]:
-		if chapter == 1:
-			start_chapter(2)
-		else:
-			stage = "run"
-			clock_running = true
-			hint = lesson_run_hint()
-		return true
-	if stage == "predict" and k >= KEY_1 and k <= KEY_4:
-		guess = k - KEY_1
-		stage = "run"
-		clock_running = true
-		hint = lesson_run_hint()
-		return true
-	if status in ["caught", "escaped"] and k in [KEY_ENTER, KEY_KP_ENTER]:
-		if status == "caught":
-			start_chapter(chapter)
-		elif chapter < 3:
-			start_chapter(chapter + 1)
-		else:
-			chapter = 0
-			setup({})
-			status = "play"
-		return true
-	return stage in ["predict", "debrief"]
-
-
-func lesson_run_hint() -> String:
-	match chapter:
-		2:
-			return "B left his room and nobody can cover it in time. Take the emerald and leave by the street."
-		_:
-			return "A walks for the coin and B turns for the Vault. The dashed timer on B's footprints is your deadline. Take the diamond, leave by the street."
-
-
-func lesson_lines() -> Array:
-	match [chapter, stage]:
-		[1, "throw"], [1, "wait_plan"]:
-			return ["1 / 3   A COIN ON A GUARD PINS HIM",
-				"The obvious throw: a coin right where B stands.",
-				"Investigating it pays him more than his room does,",
-				"so he stays exactly where he is.",
-				"Throw it in the marked circle."]
-		[1, "debrief"]:
-			return ["1 / 3   PINNED",
-				"B did not move. His door is worth less than the coin,",
-				"and the coin is where he already stands.",
-				"Pinning a guard is half of every trick.",
-				"", "ENTER  next: pull him away instead"]
-		[2, "throw"], [2, "wait_plan"]:
-			return ["2 / 3   TWO COINS OPEN A ROOM",
-				"One coin is never enough: whoever stays free covers",
-				"the room for him. Pin B at his door, then walk east",
-				"and pin A at the Vault door."]
-		[2, "predict"]:
-			return ["2 / 3   PREDICT",
-				"Both door guards are pinned. Who covers",
-				"the Emerald room?",
-				"", "1  A     2  B     3  C     4  nobody"]
-		[2, "run"]:
-			var right: bool = guess == 3
-			return ["2 / 3   " + ("RIGHT: NOBODY - C IS THREE HOPS AWAY" if right else "NOBODY: C TAKES THREE HOPS TO GET THERE"),
-				"The solver will not send C that far for a room worth",
-				"less than his rotunda, and the pins hold the others.",
-				"The footprints show it: nobody walks for the emerald.",
-				"GO.", "Take the emerald, leave by the street."]
-		[3, "predict"]:
-			return ["3 / 3   PREDICT",
-				"Three coins down. A is walking for the third.",
-				"Who ends up covering the Vault?",
-				"", "1  A     2  B     3  C     4  nobody"]
-		[3, "throw"], [3, "wait_plan"], [3, "run"]:
-			return ["3 / 3   PIN AND PULL, TOGETHER",
-				"The diamond's room pays the most, so it is never left",
-				"lightly - one coin is never enough. Pin B and C where",
-				"they stand, then pull A with the third: the Vault goes",
-				"stale and nobody is left to cover it. Watch the",
-				"footprints thin out. GO."]
-	return []
-
-
-func draw_lesson() -> void:
-	var lines := lesson_lines()
-	if lines.is_empty():
-		return
-	var r := Rect2(26, 22, 372, 22 + 16 * lines.size())
-	draw_rect(r, Color(0.03, 0.06, 0.08, 0.92))
-	draw_rect(Rect2(r.position, Vector2(r.size.x, 2)), Color("7fd0b8"))
-	for i in lines.size():
-		var col := Color("7fd0b8") if i == 0 else (GOLD if lines[i].begins_with("ENTER") or lines[i].begins_with("1  A") else PAPER)
-		text(r.position + Vector2(12, 18 + 16 * i), lines[i], 12 if i > 0 else 11, col, false)
-	if chapter > 0 and stage == "throw":
-		for k in required_regions.size():
-			if k < thrown:
-				continue
-			var reg: Rect2 = required_regions[k]
-			var c: Vector2 = reg.position
-			var rr: float = reg.size.x
-			var fresh_reg: bool = k == thrown
-			draw_arc(c, rr, 0, TAU, 40, Color("7fd0b8", 0.9 if fresh_reg else 0.4), 2.5, true)
-			draw_arc(c, rr + 6 + 3 * sin(elapsed * 5), 0, TAU, 40, Color("7fd0b8", 0.35), 2, true)
-			if fresh_reg:
-				centered(c + Vector2(0, -rr - 8), "THROW HERE", 11, Color("7fd0b8"))
+func draw_inventory() -> void:
+	for i in 3:
+		var c := Vector2(42 + i*15,38)
+		draw_circle(c,6,INK,true,-1,true)
+		draw_arc(c,5,0,TAU,24,GOLD if i<coins else MUTED,2,true)
+	for i in 2:
+		var c := Vector2(958 + i*18,38)
+		var shape := PackedVector2Array([c+Vector2.UP*8,c+Vector2.RIGHT*6,c+Vector2.DOWN*8,c+Vector2.LEFT*6])
+		draw_colored_polygon(shape,JEWEL_COLORS[i] if taken[i] else INK)
+		draw_polyline(shape+PackedVector2Array([shape[0]]),JEWEL_COLORS[i],1,true)
+	if guided and haul()==0 and coins==3:
+		var c := Vector2(240,300)
+		draw_arc(c,13+3*sin(elapsed*3),0,TAU,32,GOLD,2,true)
+		centered(c+Vector2(0,-24),"Click to toss",13,GOLD)
+	elif guided and not taken[0] and lifting < 0: centered(JEWELS[0]+Vector2(0,-28),"Lift the emerald",13,PAPER)
+	elif guided and taken[0] and p.distance_to(STREET)>30: centered(STREET-Vector2(0,26),"Escape",13,PAPER)
