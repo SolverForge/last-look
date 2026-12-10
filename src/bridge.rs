@@ -23,7 +23,6 @@ fn situation(
     walk1: &PackedInt32Array,
     noise_pay: &PackedInt32Array,
     check1: &PackedInt32Array,
-    after: &PackedInt32Array,
     rooms: &PackedInt32Array,
 ) -> Option<Situation> {
     let flat = |v: &PackedInt32Array, n: usize| -> Option<Vec<i64>> {
@@ -37,13 +36,11 @@ fn situation(
     };
     let walk1 = flat(walk1, 3 * TARGETS)?;
     let noise_pay = flat(noise_pay, 3 * TARGETS)?;
-    let after = flat(after, TARGETS * TARGETS)?;
     let mut s = Situation {
         starts: [0; 3],
         walk1: [[0; TARGETS]; 3],
         noise_pay: [[0; TARGETS]; 3],
         check1: [0; ROOMS],
-        after: [[0; TARGETS]; TARGETS],
         rooms: [0; TARGETS],
     };
     if starts.len() != 3 || check1.len() != ROOMS || rooms.len() != TARGETS {
@@ -66,11 +63,6 @@ fn situation(
             .try_into()
             .ok()?;
     }
-    for t1 in 0..TARGETS {
-        s.after[t1] = take(&after[t1 * TARGETS..][..TARGETS], TARGETS)?
-            .try_into()
-            .ok()?;
-    }
     Some(s)
 }
 
@@ -84,11 +76,10 @@ impl NightWatch {
         walk1: PackedInt32Array,
         noise_pay: PackedInt32Array,
         check1: PackedInt32Array,
-        after: PackedInt32Array,
         rooms: PackedInt32Array,
     ) -> bool {
         let Some(s) = (self.rx.is_none())
-            .then(|| situation(&starts, &walk1, &noise_pay, &check1, &after, &rooms))
+            .then(|| situation(&starts, &walk1, &noise_pay, &check1, &rooms))
             .flatten()
         else {
             return false;
@@ -101,8 +92,7 @@ impl NightWatch {
         true
     }
 
-    /// `[a now, b now, c now, a then, b then, c then, soft score, moves evaluated, microseconds]`
-    /// once solved, else empty.
+    /// `[a, b, c, soft score, moves evaluated, microseconds]` once solved, else empty.
     #[func]
     fn poll(&mut self) -> PackedInt32Array {
         let Some(rx) = &self.rx else {
@@ -114,12 +104,9 @@ impl NightWatch {
                 match result {
                     Ok(p) => PackedInt32Array::from(
                         [
-                            p.routes[0][0] as i32,
-                            p.routes[1][0] as i32,
-                            p.routes[2][0] as i32,
-                            p.routes[0][1] as i32,
-                            p.routes[1][1] as i32,
-                            p.routes[2][1] as i32,
+                            p.posts[0] as i32,
+                            p.posts[1] as i32,
+                            p.posts[2] as i32,
                             p.soft as i32,
                             p.moves_evaluated.min(i32::MAX as u64) as i32,
                             p.micros.min(i32::MAX as u64) as i32,
@@ -142,28 +129,21 @@ impl NightWatch {
 
     /// `[hard, soft]` of any plan under the same rules SolverForge optimises.
     #[func]
-    #[allow(clippy::too_many_arguments)]
     fn evaluate(
         &self,
         starts: PackedInt32Array,
         walk1: PackedInt32Array,
         noise_pay: PackedInt32Array,
         check1: PackedInt32Array,
-        after: PackedInt32Array,
         rooms: PackedInt32Array,
-        routes: PackedInt32Array,
+        posts: PackedInt32Array,
     ) -> PackedInt32Array {
-        let Some(s) = situation(&starts, &walk1, &noise_pay, &check1, &after, &rooms) else {
+        let Some(s) = situation(&starts, &walk1, &noise_pay, &check1, &rooms) else {
             return PackedInt32Array::new();
         };
-        let mut plan = [[0; 2]; 3];
-        for (g, route) in plan.iter_mut().enumerate() {
-            for (stop, &v) in route
-                .iter_mut()
-                .zip(routes.as_slice().iter().skip(g * 2).take(2))
-            {
-                *stop = usize::try_from(v).unwrap_or(0).min(TARGETS - 1);
-            }
+        let mut plan = [0; 3];
+        for (slot, &v) in plan.iter_mut().zip(posts.as_slice().iter().take(3)) {
+            *slot = usize::try_from(v).unwrap_or(0).min(TARGETS - 1);
         }
         let (hard, soft) = s.evaluate(plan);
         PackedInt32Array::from([hard as i32, soft as i32].as_slice())

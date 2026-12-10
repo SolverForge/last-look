@@ -2,11 +2,15 @@ random_seed = 42
 move_thread_count = "none"
 
 [termination]
-seconds_spent_limit = 1
+# The step limit below normally ends the solve first, so the same situation
+# always yields the same plan even on a loaded machine.
+seconds_spent_limit = 3
 
 [[phases]]
 type = "construction_heuristic"
 
+# Covering a room usually means one guard leaves it while another arrives in
+# the same beat, so the search also tries pairs of changes as one move.
 [[phases]]
 type = "local_search"
 
@@ -30,29 +34,4 @@ type = "change_move_selector"
 type = "change_move_selector"
 
 [phases.termination]
-step_count_limit = 100
-
-[[phases]]
-type = "local_search"
-
-[phases.acceptor]
-type = "step_counting_hill_climbing"
-step_count_limit = 30
-
-[phases.move_selector]
-type = "union_move_selector"
-
-[[phases.move_selector.selectors]]
-type = "change_move_selector"
-
-[[phases.move_selector.selectors]]
-type = "cartesian_product_move_selector"
-
-[[phases.move_selector.selectors.selectors]]
-type = "change_move_selector"
-
-[[phases.move_selector.selectors.selectors]]
-type = "change_move_selector"
-
-[phases.termination]
-step_count_limit = 100
+step_count_limit = 150

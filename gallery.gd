@@ -1,5 +1,7 @@
 extends Node2D
 ## Last Look: Cordelia against a night watch that SolverForge re-plans every beat.
+## The watch is scored on staling rooms and heard coins; every guard shows his
+## plan as footprints, and every coin re-plans all three guards at once.
 
 # ---------------------------------------------------------------- floor plan
 const STRIP_Y := 584.0
@@ -19,46 +21,62 @@ const JEWEL_VALUES := [2, 5]
 const JEWEL_COLORS := [Color("4fd18b"), Color("cfe9ff")]
 
 # ---------------------------------------------------------------- the watch
-const VAULT := 0
-const EMERALD := 1
-const BRONZE := 2
-const RING := [3, 4, 5, 6, 7, 8]
-const POST_POS := [Vector2(512, 143), Vector2(189, 275), Vector2(660, 178),
-	Vector2(512, 300), Vector2(740, 330), Vector2(740, 505), Vector2(512, 505), Vector2(284, 505), Vector2(284, 330)]
-const POST_NAMES := ["Vault door", "Emerald door", "Bronze", "Rotunda N", "Rotunda NE", "Rotunda SE", "Rotunda S", "Rotunda SW", "Rotunda NW"]
-const EDGES := [[0, 1], [0, 2], [3, 4], [4, 5], [5, 6], [6, 7], [7, 8], [8, 3]]
-const DUTY := [30, 20, 3]
-const NOISE := 100
-const AGE_CAP := 9
-const SEARCH := 2 # boundaries a guard stands at a noise before it is cleared
-const WALK_COST := 2
+# Checkpoints. 0..8 belong to rooms; 9..11 are noise slots SolverForge may be sent to.
+const VAULT_DOOR := 0
+const VAULT_IN := 1
+const EMERALD_DOOR := 2
+const EMERALD_IN := 3
+const HALL_S := 4
+const HALL_E := 5
+const HALL_W := 6
+const ROT_W := 7
+const ROT_E := 8
+const POSTS := 9
+const NOISES := 3
+const TARGETS := POSTS + NOISES
+const FORBIDDEN := 1000000000
+const POST_POS := [Vector2(512, 143), Vector2(512, 70), Vector2(189, 275), Vector2(92, 282),
+	Vector2(512, 500), Vector2(862, 214), Vector2(300, 214), Vector2(352, 384), Vector2(672, 384)]
+const POST_NAMES := ["Vault door", "Vault", "Emerald door", "Emerald", "Hall south", "Hall east", "Hall west", "Rotunda west", "Rotunda east"]
+const ROOM_OF := [0, 0, 1, 1, 2, 2, 2, 3, 3]
+const ROOM_NAMES := ["the Vault", "the Emerald room", "the main hall", "the rotunda"]
+const WEIGHT := [14, 11, 2, 2]
+const STALE_CAP := 5
+const HOP_PX := 240.0
+const WALK_CAP := 2
+const EARSHOT := 520.0
+const COIN_PAYS := [60, 40, 20]
+const NOISE_LIFE := 3 # beats a coin stays audible
 const LETTERS := ["A", "B", "C"]
 const GUARD_COLORS := [Color("f2c14e"), Color("7fd6e8"), Color("e58f8f")]
+const GUARD_STARTS := [VAULT_DOOR, EMERALD_DOOR, ROT_E]
 const BEAT := 3.0
 const TURN := 0.4
 const SIGHT := 130.0
 const HALF_ANGLE := 0.55
 const EXPOSURE := 0.35
 const CONTACT := 18.0
-const SPEED := 110.0
+const SPEED := 170.0 # a two-hop walk fits in one beat
 const THROW_RANGE := 300.0
 const LIFT := 0.8
 
 var watch := NightWatch.new()
-var reach := PackedInt32Array()
 var status := "title" # title, play, pause, caught, escaped
 var p := START
 var facing := -PI / 2
 var gait := 0.0
 var moving := false
-var starts := [VAULT, EMERALD, 3]
-var ends := [VAULT, EMERALD, 3]
-var pending := [] # [a, b, c, soft, moves, micros] solved for the next boundary
+var starts := [0, 0, 0] # checkpoint each guard was last seen standing at
+var ends := [0, 0, 0] # the checkpoint or noise slot each guard walks to
+var pending := [] # [a now, b now, c now, a then, b then, c then, soft, moves, micros]
 var pending_serial := -1
 var serial := 0
-var in_flight := -1
-var age := {}
-var noise := {} # post -> boundaries a guard has stood there
+var in_flight := false
+var flight_serial := -1
+var stale := [0, 0, 0, 0] # beats since each room was checked
+var noises := [] # [{pos, age, room, walk: [cost per guard]}]
+var faded := [] # previous plan, drawn while it fades
+var fade_t := 1.0
 var guards := [Vector2.ZERO, Vector2.ZERO, Vector2.ZERO]
 var angles := [0.0, 0.0, 0.0]
 var exposed := [0.0, 0.0, 0.0]
@@ -70,26 +88,131 @@ var lift := 0.0
 var lifting := -1
 var elapsed := 0.0
 var hint := ""
-var aim := -1
-var aim_by_key := false
-var replan := {} # explanation of the latest coin-driven replan
-var before_coin := []
-var hesitated := false
+var coin_anim := {} # {from, to, t} while a thrown coin is in the air
+var replan_note := "" # one line on what the last coin changed
 var best := 0
 var best_time := 0.0
 var muted := false
 var cfg := ConfigFile.new()
 var audio := AudioStreamPlayer.new()
+var hop := [] # hop[target][target], 0..2 or FORBIDDEN
+
+# ---------------------------------------------------------------- nav matrix
+const CELL := 8.0
 
 
+func bfs_from(src: Vector2) -> Dictionary:
+	var w := int(FLOOR.size.x / CELL)
+	var h := int(FLOOR.size.y / CELL)
+	var org := FLOOR.position
+	var dist := {}
+	var start := Vector2i(int((src.x - org.x) / CELL), int((src.y - org.y) / CELL))
+	var queue := [start]
+	dist[start] = 0.0
+	while not queue.is_empty():
+		var c: Vector2i = queue.pop_front()
+		var d: float = dist[c]
+		for step in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			var n: Vector2i = c + step
+			if dist.has(n) or n.x < 0 or n.y < 0 or n.x >= w or n.y >= h:
+				continue
+			var v := Vector2(org.x + (n.x + 0.5) * CELL, org.y + (n.y + 0.5) * CELL)
+			if not legal(v):
+				continue
+			dist[n] = d + CELL
+			queue.append(n)
+	return dist
+
+
+func grid_dist(src: Vector2, dst: Vector2, cells: Dictionary) -> float:
+	var org := FLOOR.position
+	var key := Vector2i(int((dst.x - org.x) / CELL), int((dst.y - org.y) / CELL))
+	var best_d := INF
+	for off in [Vector2i.ZERO, Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+		if cells.has(key + off):
+			best_d = minf(best_d, cells[key + off])
+	return best_d if best_d < INF else INF
+
+
+func hops(cells: Dictionary, src: Vector2, dst: Vector2) -> int:
+	var d := grid_dist(src, dst, cells)
+	if d == INF:
+		return FORBIDDEN
+	if d <= HOP_PX / 2:
+		return 0
+	var n := int(ceil(d / HOP_PX))
+	return n if n <= WALK_CAP else FORBIDDEN
+
+
+func build_hop_matrix() -> void:
+	hop = []
+	var rows := []
+	for i in POSTS:
+		rows.append(bfs_from(POST_POS[i]))
+	for a: int in TARGETS:
+		var row := []
+		for b: int in TARGETS:
+			if a == b:
+				row.append(0)
+			elif a < POSTS and b < POSTS:
+				row.append(hops(rows[a], POST_POS[a], POST_POS[b]))
+			else:
+				row.append(FORBIDDEN) # noise rows are filled when a coin lands
+		hop.append(row)
+
+
+func land_noise(at: Vector2, slot: int) -> void:
+	var cells := bfs_from(at)
+	var room: int = 2
+	for r in 4:
+		if in_room(at, r):
+			room = r
+	var walk := []
+	for i in 3:
+		walk.append(hops(cells, at, guards[i]))
+	noises[slot] = {"pos": at, "age": 0, "room": room, "walk": walk}
+	hop[POSTS + slot] = []
+	for b in TARGETS:
+		if b == POSTS + slot:
+			hop[POSTS + slot].append(0)
+		elif b < POSTS:
+			hop[POSTS + slot].append(hops(cells, at, POST_POS[b]))
+		else:
+			hop[POSTS + slot].append(FORBIDDEN)
+
+
+func room_of(t: int) -> int:
+	return ROOM_OF[t] if t < POSTS else (noises[t - POSTS]["room"] if t - POSTS < noises.size() and noises[t - POSTS] != null else 2)
+
+
+func in_room(v: Vector2, room: int) -> bool:
+	match room:
+		0:
+			return Rect2(418, 16, 188, 150).has_point(v)
+		1:
+			return Rect2(20, 150, 176, 256).has_point(v)
+		3:
+			return Vector2(512, 384).distance_to(v) < 170.0
+		_:
+			return false
+
+
+func nearest_open_slot() -> int:
+	for k in NOISES:
+		if k >= noises.size() or noises[k] == null:
+			return k
+	var oldest := 0
+	for k in NOISES:
+		if noises[k]["age"] > noises[oldest]["age"]:
+			oldest = k
+	return oldest
+
+
+# ---------------------------------------------------------------- lifecycle
 func _ready() -> void:
 	RenderingServer.set_default_clear_color(Color("0b141b"))
 	add_child(audio)
-	for p_ in POST_POS.size():
-		reach.append(1 << p_)
-	for e in EDGES:
-		reach[e[0]] |= 1 << e[1]
-		reach[e[1]] |= 1 << e[0]
+	build_hop_matrix()
 	if cfg.load("user://record.cfg") == OK:
 		best = int(cfg.get_value("record", "haul", 0))
 		best_time = float(cfg.get_value("record", "seconds", 0.0))
@@ -97,16 +220,17 @@ func _ready() -> void:
 	setup({})
 
 
-## Reset the gallery. `o` may override: pos, coins, starts, ages, clock, hint.
+## Reset the gallery. `o` may override: pos, coins, stale, clock, hint.
 func setup(o: Dictionary) -> void:
 	watch = NightWatch.new()
 	p = o.get("pos", START)
 	facing = -PI / 2
-	starts = o.get("starts", [VAULT, EMERALD, 3]).duplicate()
-	ends = starts.duplicate()
-	age = o.get("ages", {3: 0, 4: 4, 5: 6, 6: 8, 7: 5, 8: 2}).duplicate()
-	noise = {}
+	stale = o.get("stale", [0, 0, 5, 4]).duplicate()
+	noises = []
+	starts = o.get("starts", GUARD_STARTS).duplicate()
+	ends = []
 	for i in 3:
+		ends.append(starts[i])
 		guards[i] = POST_POS[starts[i]]
 		angles[i] = face_of(starts[i])
 	exposed = [0.0, 0.0, 0.0]
@@ -117,132 +241,192 @@ func setup(o: Dictionary) -> void:
 	elapsed = 0.0
 	t = 0.0
 	clock_running = o.get("clock", true)
-	aim = -1
-	replan = {}
-	before_coin = []
+	coin_anim = {}
+	replan_note = ""
+	faded = []
+	fade_t = 1.0
 	hint = o.get("hint", "Take a jewel and leave by the street door.")
 	pending = []
 	pending_serial = -1
-	in_flight = -1
+	in_flight = false
 	serial += 1
 	request()
 
 
-func face_of(post: int) -> float:
-	if post == VAULT:
-		return PI / 2
-	if post == EMERALD:
-		return 0.0
-	if post == BRONZE:
-		return PI
-	return (Vector2(512, 400) - POST_POS[post]).angle()
+func face_of(t: int) -> float:
+	if t >= POSTS:
+		return (Vector2(512, 384) - target_pos(t)).angle()
+	match t:
+		VAULT_DOOR, VAULT_IN:
+			return PI / 2
+		EMERALD_DOOR:
+			return PI
+		EMERALD_IN:
+			return 0.0
+		_:
+			return (Vector2(512, 400) - POST_POS[t]).angle()
+
+
+func target_pos(t: int) -> Vector2:
+	return POST_POS[t] if t < POSTS else noises[t - POSTS]["pos"]
 
 
 # ---------------------------------------------------------------- planning
-## What every post is worth when the next leg starts, given where guards will stand.
-func forecast(at: Array) -> PackedInt32Array:
-	var v := PackedInt32Array([DUTY[0], DUTY[1], DUTY[2], 0, 0, 0, 0, 0, 0])
-	for r in RING:
-		v[r] = 0 if at.has(r) else mini(int(age.get(r, 0)) + 1, AGE_CAP)
-	for n in noise:
-		if int(noise[n]) + (1 if at.has(n) else 0) < SEARCH:
-			v[n] += NOISE
-	return v
+## The watch's whole view of the world, as flat arrays for the Rust bridge.
+func situation_arrays() -> Array:
+	var walk1 := PackedInt32Array()
+	var noise_pay := PackedInt32Array()
+	var rooms := PackedInt32Array()
+	for r in ROOM_OF:
+		rooms.append(r)
+	for k in NOISES:
+		rooms.append(noises[k]["room"] if k < noises.size() else 2)
+	for g in 3:
+		for tt in TARGETS:
+			if tt < POSTS:
+				walk1.append(hop[starts[g]][tt])
+				noise_pay.append(0)
+			elif tt - POSTS < noises.size() and noises[tt - POSTS] != null and noises[tt - POSTS]["age"] < NOISE_LIFE:
+				var cost: int = noises[tt - POSTS]["walk"][g]
+				walk1.append(cost)
+				noise_pay.append(0 if cost >= FORBIDDEN else COIN_PAYS[noises[tt - POSTS]["age"]])
+			else:
+				walk1.append(FORBIDDEN)
+				noise_pay.append(0)
+	var check1 := PackedInt32Array()
+	for r in 4:
+		check1.append(WEIGHT[r] * (1 + stale[r]))
+	return [PackedInt32Array(starts), walk1, noise_pay, check1, rooms]
 
 
 func request() -> void:
-	if in_flight >= 0:
+	if in_flight:
 		return
-	if watch.request(PackedInt32Array(ends), reach, forecast(ends)):
-		in_flight = serial
+	var s := situation_arrays()
+	if watch.request(s[0], s[1], s[2], s[3], s[4]):
+		in_flight = true
+		flight_serial = serial
 
 
 func poll() -> void:
-	if in_flight >= 0:
+	if in_flight:
 		var r := watch.poll()
-		if r.size() == 6:
-			if in_flight == serial:
-				pending = Array(r)
-				pending_serial = serial
-				if replan.get("serial", -1) == serial:
-					explain_replan()
-			in_flight = -1
-	if in_flight < 0 and pending_serial != serial:
+		if r.size() == 0:
+			return # still solving; keep in_flight
+		in_flight = false
+		if flight_serial == serial:
+			if replan_note == "":
+				note_replan(r)
+			faded = ends.duplicate()
+			fade_t = 0.0
+			pending = Array(r)
+			pending_serial = serial
+			for gi in 3:
+				ends[gi] = r[gi]
+	if not in_flight and pending_serial != serial:
 		request()
 
 
-func evaluate(posts: Array, values: PackedInt32Array) -> int:
-	var r := watch.evaluate(PackedInt32Array(ends), reach, values, PackedInt32Array(posts))
-	return r[1] if r.size() == 2 and r[0] == 0 else -9999
-
-
-func explain_replan() -> void:
-	var values := forecast(ends)
-	var now := [pending[0], pending[1], pending[2]]
-	replan["score"] = pending[3]
-	replan["moves"] = pending[4]
-	replan["micros"] = pending[5]
-	replan["values"] = values
-	replan["changed"] = []
-	if before_coin.size() != 3:
-		return
-	replan["ignore"] = evaluate(before_coin, values)
+func note_replan(r: Array) -> void:
+	var moved := []
 	for g in 3:
-		if now[g] != before_coin[g]:
-			var alt := now.duplicate()
-			alt[g] = before_coin[g]
-			replan["changed"].append([g, evaluate(alt, values)])
+		if r[g] != ends[g]:
+			var where: String = ("the coin" if r[g] >= POSTS else POST_NAMES[r[g]])
+			moved.append("%s walks to %s" % [LETTERS[g], where])
+	replan_note = "The watch re-planned: %s." % ", ".join(moved) if not moved.is_empty() else ""
 
 
 func boundary() -> void:
-	starts = ends.duplicate()
-	for r in RING:
-		age[r] = 0 if starts.has(r) else mini(int(age.get(r, 0)) + 1, AGE_CAP)
-	for n in noise.keys():
-		if starts.has(n):
-			noise[n] += 1
-		if noise[n] >= SEARCH:
-			noise.erase(n)
-	hesitated = pending_serial != serial or pending.size() != 6
-	if not hesitated:
-		ends = [pending[0], pending[1], pending[2]]
+	for i in 3:
+		if guards[i].distance_to(target_pos(ends[i])) < 14.0:
+			starts[i] = ends[i]
+	# Rooms nobody stood in go staler; a room with a guard in it turns fresh.
+	for r in 4:
+		var seen := false
+		for i in 3:
+			if room_of(ends[i]) == r:
+				seen = true
+		stale[r] = 0 if seen else mini(stale[r] + 1, STALE_CAP)
+	for k in noises.size():
+		noises[k]["age"] += 1
+	# A slot that expired under a guard's feet sends him to his nearest checkpoint.
+	for i in 3:
+		if ends[i] >= POSTS and (ends[i] - POSTS >= noises.size() or noises[ends[i] - POSTS]["age"] >= NOISE_LIFE):
+			var near := VAULT_DOOR
+			for q in POSTS:
+				if guards[i].distance_squared_to(POST_POS[q]) < guards[i].distance_squared_to(POST_POS[near]):
+					near = q
+			starts[i] = near
+			ends[i] = near
 	t = 0.0
 	serial += 1
 	pending = []
+	pending_serial = -1
 	poll()
 
 
-func throw_coin(post: int) -> bool:
-	var why := throw_problem(post)
+# ---------------------------------------------------------------- coins
+func throw_problem(at: Vector2) -> String:
+	if chapter > 0 and stage != "throw":
+		return "Not now."
+	if chapter > 0 and thrown < required_regions.size():
+		var ok := false
+		for reg in required_regions:
+			if at.distance_to(reg.position) <= reg.size.x:
+				ok = true
+		if not ok:
+			return "In this step: %s." % required_hint
+	if coins <= 0:
+		return "No coins left."
+	var d: float = p.distance_to(at)
+	if d > THROW_RANGE:
+		return "Too far to throw."
+	if ray_len(p, p.direction_to(at), d) + 1.0 < d:
+		return "A wall is in the way."
+	return ""
+
+
+func throw_coin(at: Vector2) -> bool:
+	var why := throw_problem(at)
 	if why != "":
 		hint = why
 		return false
 	coins -= 1
-	before_coin = [pending[0], pending[1], pending[2]] if pending.size() == 6 and pending_serial == serial else []
-	noise[post] = 0
-	serial += 1
-	replan = {"serial": serial, "post": post}
-	hint = "The watch heard a coin at the %s." % POST_NAMES[post]
+	var flight := clampf(p.distance_to(at) / 900.0, 0.15, 0.35)
+	coin_anim = {"from": p, "dir": p.direction_to(at), "dist": p.distance_to(at), "t": 0.0, "land": flight}
+	hint = ""
 	chirp(1350, 0.12)
 	if chapter > 0:
 		lesson_after_throw()
-	poll()
 	return true
 
 
-func throw_problem(post: int) -> String:
-	if post < 0:
-		return "Aim at a brass stud."
-	if chapter > 0 and (stage != "throw" or (required >= 0 and post != required)):
-		return "Not now." if stage != "throw" else "In this step: the %s." % POST_NAMES[required]
-	if coins <= 0:
-		return "No coins left."
-	var d: float = p.distance_to(POST_POS[post])
-	if d > THROW_RANGE:
-		return "Too far to throw."
-	if ray_len(p, p.direction_to(POST_POS[post]), d) + 1.0 < d:
-		return "A wall is in the way."
-	return ""
+## Called from step() as the coin flies; the noise lands after `land` seconds.
+func fly_coin(dt: float) -> void:
+	if coin_anim.is_empty():
+		return
+	coin_anim["t"] += dt
+	if coin_anim["t"] < coin_anim["land"]:
+		return
+	var dir: Vector2 = coin_anim["dir"]
+	var d: float = ray_len(coin_anim["from"], dir, coin_anim["dist"])
+	var at: Vector2 = coin_anim["from"] + dir * d
+	if not legal(at):
+		at = at.move_toward(coin_anim["from"], 10.0)
+	var slot := nearest_open_slot()
+	if slot >= noises.size():
+		noises.resize(slot + 1)
+	for k in noises.size():
+		if noises[k] == null:
+			noises[k] = {"pos": Vector2(-100, -100), "age": NOISE_LIFE, "room": 2, "walk": [FORBIDDEN, FORBIDDEN, FORBIDDEN]}
+	land_noise(at, slot)
+	replan_note = ""
+	serial += 1
+	pending = []
+	pending_serial = -1
+	poll()
+	hint = "The watch heard a coin%s." % (" in %s" % ROOM_NAMES[noises[slot]["room"]])
+	coin_anim = {}
 
 
 # ---------------------------------------------------------------- simulation
@@ -274,24 +458,23 @@ func sees(i: int, target: Vector2) -> bool:
 		and ray_len(g, g.direction_to(target), d) + 0.01 >= d
 
 
-func move_guards() -> void:
-	for i in 3:
-		var a: Vector2 = POST_POS[starts[i]]
-		var b: Vector2 = POST_POS[ends[i]]
-		if a == b:
-			guards[i] = a
-			angles[i] = lerp_angle(angles[i], face_of(ends[i]), 0.2)
-			continue
-		var walk := clampf((t - TURN) / (BEAT - TURN - 0.35), 0.0, 1.0)
-		guards[i] = a.lerp(b, walk)
-		var want := a.direction_to(b).angle() if walk < 1.0 else face_of(ends[i])
-		angles[i] = lerp_angle(angles[i], want, 0.25)
+func move_guards(dt: float) -> void:
+	if clock_running:
+		for i in 3:
+			var goal := target_pos(ends[i])
+			if guards[i] != goal:
+				guards[i] = guards[i].move_toward(goal, SPEED * dt)
+				angles[i] = lerp_angle(angles[i], guards[i].direction_to(goal).angle() if guards[i] != goal else face_of(ends[i]), 0.25)
+			else:
+				angles[i] = lerp_angle(angles[i], face_of(ends[i]), 0.2)
 
 
 func step(dt: float, d: Vector2, interact: bool) -> void:
 	poll()
+	fly_coin(dt)
 	if chapter > 0:
 		lesson_tick()
+	fade_t = minf(1.0, fade_t + dt / 0.6)
 	if status != "play" or stage in ["predict", "debrief"]:
 		return
 	elapsed += dt
@@ -304,13 +487,13 @@ func step(dt: float, d: Vector2, interact: bool) -> void:
 		d = d.normalized()
 		facing = d.angle()
 		gait += dt * 12.0
-		var x := p + Vector2(d.x, 0) * SPEED * dt
+		var x := p + Vector2(d.x, 0) * SPEED * dt * 0.8
 		if legal(x):
 			p = x
-		var y := p + Vector2(0, d.y) * SPEED * dt
+		var y := p + Vector2(0, d.y) * SPEED * dt * 0.8
 		if legal(y):
 			p = y
-	move_guards()
+	move_guards(dt)
 	for i in 3:
 		exposed[i] = exposed[i] + dt if sees(i, p) else 0.0
 		if exposed[i] >= EXPOSURE or guards[i].distance_to(p) < CONTACT:
@@ -376,43 +559,35 @@ func chirp(hz: float, seconds: float) -> void:
 
 
 # ---------------------------------------------------------------- input
-func nearest_post(v: Vector2, radius: float) -> int:
-	var best_post := -1
-	for i in POST_POS.size():
-		var d: float = POST_POS[i].distance_to(v)
-		if d <= radius and (best_post < 0 or d < POST_POS[best_post].distance_to(v)):
-			best_post = i
-	return best_post
-
-
+## Suggested throw spots for keyboard players: the checkpoints in reach.
 func cycle_aim() -> void:
 	var options := []
-	for i in POST_POS.size():
-		if throw_problem(i) == "":
-			options.append(i)
-	options.sort_custom(func(a, b): return p.distance_to(POST_POS[a]) < p.distance_to(POST_POS[b]))
-	if options.is_empty():
-		aim = -1
-		hint = "No stud within throwing range."
+	for i in POSTS:
+		if throw_problem(POST_POS[i]) == "":
+			options.append(POST_POS[i])
+	if (aim as Vector2) == Vector2.ZERO:
+		aim = options[0] if not options.is_empty() else Vector2.ZERO
 		return
-	var k := options.find(aim)
-	aim = options[(k + 1) % options.size()]
-	aim_by_key = true
+	options.sort_custom(func(a, b): return p.distance_to(a) < p.distance_to(b))
+	var best_i := 0
+	for k in options.size():
+		if options[k].distance_to(aim) < options[best_i].distance_to(aim):
+			best_i = k
+	aim = options[(best_i + 1) % options.size()] if not options.is_empty() else Vector2.ZERO
 
 
 func _unhandled_input(e: InputEvent) -> void:
 	if e is InputEventMouse:
 		var at: Vector2 = make_input_local(e).position
-		var hover := nearest_post(at, 40.0)
-		if e is InputEventMouseMotion and (hover >= 0 or not aim_by_key):
-			aim = hover
-			aim_by_key = false
-		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT and status == "play":
-			throw_coin(hover)
+		aim = at
+		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT and status == "play" and coin_anim.is_empty():
+			throw_coin(at)
 	if not (e is InputEventKey) or not e.pressed or e.echo:
 		return
 	key(e.keycode)
 
+
+var aim := Vector2.ZERO
 
 func key(k: int) -> void:
 	if lesson_key(k):
@@ -429,7 +604,7 @@ func key(k: int) -> void:
 				chapter = 0
 				setup({})
 				status = "play"
-		KEY_TAB, KEY_Q:
+		KEY_TAB:
 			if status == "play":
 				cycle_aim()
 		KEY_SPACE:
@@ -442,7 +617,7 @@ func key(k: int) -> void:
 				setup({})
 				status = "play"
 		KEY_H:
-			show_card = not show_card
+			numbers = not numbers
 		KEY_M:
 			muted = not muted
 			save_settings()
@@ -482,7 +657,7 @@ const GOLD := Color("e0b96a")
 const MUTED := Color("9fb0ab")
 const DANGER := Color("e0563f")
 const OK_GREEN := Color("8fe0a0")
-var show_card := true
+var numbers := false
 
 
 func font() -> Font:
@@ -523,15 +698,17 @@ func _draw() -> void:
 		draw_rect(c, Color(0.85, 0.96, 1.0, 0.7), false, 1.5)
 	draw_jewels()
 	draw_cones()
-	draw_orders()
-	draw_posts()
+	draw_noises()
+	draw_footprints()
+	draw_checkpoints()
 	for i in WALLS.size():
 		draw_wall(WALLS[i], i == WALLS.size() - 1)
 	draw_guards()
 	draw_cordelia()
+	draw_coin()
 	draw_aim()
-	if show_card:
-		draw_card()
+	if numbers:
+		draw_numbers()
 	draw_lesson()
 	draw_strip()
 	draw_overlay()
@@ -592,31 +769,56 @@ func draw_cones() -> void:
 		draw_polyline(poly + PackedVector2Array([poly[0]]), Color(GUARD_COLORS[i], 0.55), 1, true)
 
 
-func draw_orders() -> void:
+func draw_noises() -> void:
+	for n in noises:
+		if n == null or n["age"] >= NOISE_LIFE:
+			continue
+		var c: Vector2 = n["pos"]
+		var pulse := 16 + 5 * sin(elapsed * 7)
+		draw_arc(c, pulse, 0, TAU, 32, Color("ff9a3c", 1.0 - float(n["age"]) / NOISE_LIFE), 3, true)
+		draw_arc(c, pulse + 8, 0, TAU, 32, Color("ff9a3c", 0.4), 2, true)
+
+
+## Footprints: each guard's committed stop, solid, with his ETA; then the stop
+## after that, dashed. The previous plan fades out over half a second, so a
+## coin is visible in the redraw.
+func draw_footprints() -> void:
+	if faded.size() == 3 and fade_t < 1.0:
+		var ghost := Color(PAPER, 0.5 * (1.0 - fade_t))
+		for i in 3:
+			if faded[i] != ends[i]:
+				arrow(guards[i], target_pos(faded[i]), ghost, true, 2)
 	for i in 3:
 		var col: Color = GUARD_COLORS[i]
-		if starts[i] != ends[i]:
-			arrow(guards[i], POST_POS[ends[i]], col, false, 3)
-		if pending.size() == 6 and pending[i] != ends[i]:
-			arrow(POST_POS[ends[i]], POST_POS[pending[i]], Color(col, 0.85), true, 2.5)
+		var goal := target_pos(ends[i])
+		arrow(guards[i], goal, col, false, 3)
+		var eta: float = guards[i].distance_to(goal) / SPEED
+		centered((guards[i] + goal) / 2 + Vector2(0, -8), "%.1f" % eta, 11, col)
 
 
-func draw_posts() -> void:
-	var values := forecast(ends)
-	for i in POST_POS.size():
+func draw_checkpoints() -> void:
+	for i in POSTS:
 		var c: Vector2 = POST_POS[i]
-		var duty := i < 3
-		var loud := noise.has(i)
-		if loud:
-			var pulse := 18 + 6 * sin(elapsed * 7)
-			draw_arc(c, pulse, 0, TAU, 32, Color("ff9a3c"), 3, true)
-			draw_arc(c, pulse + 9, 0, TAU, 32, Color("ff9a3c", 0.4), 2, true)
-		draw_circle(c, 13, Color(0.05, 0.08, 0.1, 0.85))
-		draw_arc(c, 13, 0, TAU, 28, GOLD if duty else MUTED, 2, true)
-		centered(c + Vector2(0, 5), str(values[i]), 13, Color("ffb35c") if values[i] >= NOISE else PAPER)
-		if duty:
-			var at: Vector2 = [Vector2(468, 112), Vector2(204, 243), Vector2(680, 183)][i]
-			text(at, "%s  %d" % [POST_NAMES[i].to_upper(), values[i]], 11, Color("ffb35c") if loud else GOLD)
+		var room: int = ROOM_OF[i]
+		var pay: int = WEIGHT[room] * (1 + stale[room])
+		var loud := false
+		for n in noises:
+			if n != null and n["age"] < NOISE_LIFE and n["walk"].min() < FORBIDDEN and n["pos"].distance_to(c) < 30.0:
+				loud = true
+		draw_circle(c, 12, Color(0.05, 0.08, 0.1, 0.8))
+		draw_arc(c, 12, 0, TAU, 28, GOLD if room < 2 else MUTED, 2, true)
+		if stale[room] > 0:
+			draw_arc(c, 15, -PI / 2, -PI / 2 + TAU * float(stale[room]) / STALE_CAP, 24, DANGER, 2, true)
+		centered(c + Vector2(0, 5), str(pay), 12, Color("ffb35c") if stale[room] >= 4 else PAPER)
+
+
+func draw_coin() -> void:
+	if coin_anim.is_empty():
+		return
+	var k: float = coin_anim["t"] / coin_anim["land"]
+	var at: Vector2 = coin_anim["from"].lerp(coin_anim["to"], minf(1.0, k * 1.15))
+	draw_circle(at, 5, GOLD)
+	draw_circle(at + Vector2(1, 1), 2, Color("8a6d33"))
 
 
 func draw_guards() -> void:
@@ -651,74 +853,52 @@ func draw_cordelia() -> void:
 
 
 func draw_aim() -> void:
-	if status != "play" or aim < 0 or (chapter > 0 and stage != "throw"):
+	if status != "play" or chapter > 0:
 		return
-	var c: Vector2 = POST_POS[aim]
 	var why := throw_problem(aim)
+	if why == "Too far to throw.":
+		return
 	var col := OK_GREEN if why == "" else DANGER
-	draw_dashed_line(p, c, Color(col, 0.7), 1.5, 5, true)
-	draw_arc(c, 20, 0, TAU, 32, col, 2.5, true)
-	for k in 4:
-		var d := Vector2.from_angle(k * PI / 2)
-		draw_line(c + d * 16, c + d * 26, col, 2.5, true)
-	var label := (("SPACE" if aim_by_key else "CLICK") + "  throw coin") if why == "" else why
-	text(c + Vector2(24, -14), label, 12, col)
+	draw_arc(aim, 16, 0, TAU, 32, col, 2, true)
+	if why != "":
+		text(aim + Vector2(20, -12), why, 12, col)
 
 
-func plan_line(g: int) -> String:
-	var from: String = POST_NAMES[ends[g]]
-	if pending.size() != 6:
-		return "%s  %s  …" % [LETTERS[g], from]
-	if pending[g] == ends[g]:
-		return "%s  holds %s" % [LETTERS[g], from]
-	return "%s  %s → %s" % [LETTERS[g], from, POST_NAMES[pending[g]]]
-
-
-func draw_card() -> void:
-	var r := Rect2(718, 22, 280, 132)
-	draw_rect(r, Color(0.03, 0.06, 0.08, 0.88))
-	draw_rect(Rect2(r.position, Vector2(r.size.x, 2)), GOLD)
-	text(r.position + Vector2(12, 20), "NEXT WATCH PLAN · SOLVERFORGE", 11, GOLD, false)
-	var values := forecast(ends)
+## H: the solver's own numbers, for the curious.
+func draw_numbers() -> void:
+	var r := Rect2(700, 20, 300, 210)
+	draw_rect(r, Color(0.03, 0.06, 0.08, 0.9))
+	draw_rect(Rect2(r.position, Vector2(r.size.x, 2)), Color("7fd0b8"))
+	text(r.position + Vector2(12, 20), "WHAT SOLVERFORGE SEES  ·  H hides", 11, Color("7fd0b8"), false)
+	var rows := []
+	for room in 4:
+		rows.append("%s  pays %d  ·  stale %d" % [ROOM_NAMES[room].capitalize(), WEIGHT[room] * (1 + stale[room]), stale[room]])
+	for n in noises:
+		if n == null or n["age"] >= NOISE_LIFE or n["walk"].min() >= FORBIDDEN:
+			continue
+		var who := []
+		for g in 3:
+			if n["walk"][g] <= WALK_CAP:
+				who.append("%s %d hop%s" % [LETTERS[g], n["walk"][g], "" if n["walk"][g] == 1 else "s"])
+		rows.append("coin in %s pays %d  ·  %s" % [ROOM_NAMES[n["room"]], COIN_PAYS[n["age"]], "  ".join(who) if not who.is_empty() else "nobody close"])
 	for g in 3:
-		var y := 42 + g * 18
-		text(r.position + Vector2(12, y), plan_line(g), 12, GUARD_COLORS[g], false)
-		if pending.size() == 6:
-			var pts: int = values[pending[g]] - (WALK_COST if pending[g] != ends[g] else 0)
-			text(r.position + Vector2(240, y), "%+d" % pts, 12, PAPER, false)
+		var hop_cost: int = hop[starts[g]][ends[g]] if ends[g] < POSTS else FORBIDDEN
+		rows.append("%s walks %d · %s" % [LETTERS[g], hop_cost, "holds" if hop_cost == 0 else "en route"])
+	var y := 40
+	for row in rows:
+		text(r.position + Vector2(12, y), row, 11, PAPER, false)
+		y += 16
 	if pending.size() == 6:
-		text(r.position + Vector2(12, 100), "score %d   ·   %d moves tried in %.1f ms" % [pending[3], pending[4], pending[5] / 1000.0], 11, MUTED, false)
-	if replan.has("score") and replan.get("serial", -1) == pending_serial:
-		text(r.position + Vector2(12, 120), replan_reason(), 11, Color("ffb35c"), false)
-	else:
-		text(r.position + Vector2(12, 120), "Numbers on the floor = points per post.", 11, MUTED, false)
-
-
-## The changed guard whose old order is still legal and scores best: the
-## runner-up SolverForge rejected.
-func best_alternative() -> Array:
-	var found := []
-	for c in replan.get("changed", []):
-		if c[1] > -9999 and (found.is_empty() or c[1] > found[1]):
-			found = c
-	return found
-
-
-func replan_reason() -> String:
-	var post: int = replan["post"]
-	var alt := best_alternative()
-	if not alt.is_empty():
-		return "If %s kept its old order: %d (%+d)." % [LETTERS[alt[0]], alt[1], alt[1] - replan["score"]]
-	if ends.has(post):
-		return "%s already stands there: holding earns %d now." % [LETTERS[ends.find(post)], replan["values"][post]]
-	return "Coin out of reach this beat; the plan holds."
+		text(r.position + Vector2(12, y + 2), "plan %d  ·  %d moves in %d ms" % [pending[3], pending[4], pending[5] / 1000], 11, MUTED, false)
 
 
 func draw_strip() -> void:
 	draw_rect(Rect2(0, STRIP_Y, 1024, 640 - STRIP_Y), INK)
 	draw_line(Vector2(0, STRIP_Y), Vector2(1024, STRIP_Y), Color("39484a"), 1)
 	text(Vector2(20, STRIP_Y + 22), hint, 15, PAPER, false)
-	text(Vector2(20, STRIP_Y + 44), "WASD move · E lift / leave · click stud or TAB + SPACE throw · H plan card · ESC pause", 11, GOLD, false)
+	if replan_note != "":
+		text(Vector2(20, STRIP_Y + 44), replan_note, 12, Color("ffb35c"), false)
+	text(Vector2(20, STRIP_Y + (58 if replan_note != "" else 44)), "WASD move · E lift / leave · CLICK throw a coin · H what SolverForge sees · ESC pause", 11, GOLD, false)
 	text(Vector2(744, STRIP_Y + 22), "BAG %d/7   COINS %d   BEST %d" % [haul(), coins, best], 13, PAPER, false)
 	var c := Vector2(990, STRIP_Y + 28)
 	draw_arc(c, 13, 0, TAU, 32, Color("39484a"), 4, true)
@@ -731,10 +911,14 @@ func draw_overlay() -> void:
 		return
 	var titles := {"title": "LAST LOOK", "caught": "Caught.", "escaped": "Clean getaway.", "pause": "Paused."}
 	var lines := {
-		"title": ["Every 3 seconds SolverForge re-plans the night watch.", "Each guard takes one post next to its own; no two share one;", "the plan that collects the most points wins. A coin adds 100 points to a post.", "", "ENTER  lesson (three short steps)     F  skip to the full heist"],
+		"title": ["Three guards, planned together by SolverForge every 3 seconds.",
+			"Rooms they don't check go stale and pull them away. A heard coin",
+			"sends whoever reaches it cheapest - and the others re-cover for him.",
+			"Read the footprints. Find the gap. Throw the coin that makes one.",
+			"", "ENTER  lesson (three short steps)     F  skip to the full heist"],
 		"caught": [hint, "", "ENTER  try again"],
-		"escaped": ["Banked %d / 7 in %.1f seconds." % [haul(), elapsed], "", "ENTER  " + (["go again", "next step", "next step", "full heist: both jewels, three coins"][chapter])],
-		"pause": ["ESC  resume   ·   R  restart   ·   M  sound"],
+		"escaped": ["Banked %d / 7 in %.1f seconds." % [haul(), elapsed], "", "ENTER  " + ["go again", "next step", "next step", "the full heist: three coins"][chapter]],
+		"pause": ["ESC  resume   ·   R  restart   ·   H  the watch's numbers   ·   M  sound"],
 	}
 	var r := Rect2(212, 196, 600, 188)
 	draw_rect(Rect2(0, 0, 1024, STRIP_Y), Color(0.02, 0.04, 0.05, 0.55))
@@ -747,69 +931,84 @@ func draw_overlay() -> void:
 		y += 22
 
 # ---------------------------------------------------------------- lesson
-## The lesson runs on the real watch. Each chapter is a fresh setup; only the
-## stud you may throw at and when the beat clock runs are scripted.
+## The lesson runs on the real watch. Each chapter scripts one coin: where it
+## must land, what the guards do about it, and what Cordelia should steal.
 var chapter := 0 # 0 free heist, 1..3 lesson
-var stage := "" # throw, debrief, predict, run
-var required := -1
+var stage := "throw" # throw, debrief, run
+var required_regions := [] # {centre, radius} circles the coins must land in
+var required_hint := ""
+var thrown := 0
 var guess := -1
 
 
 func start_chapter(n: int) -> void:
 	chapter = n
 	guess = -1
+	required_regions = []
+	required_hint = ""
+	thrown = 0
 	match n:
 		1:
-			setup({"pos": Vector2(445, 195), "coins": 1, "clock": false, "hint": "Click the stud at the Emerald door."})
-			required = EMERALD
+			setup({"pos": Vector2(300, 430), "coins": 1, "clock": false,
+				"hint": "Click just beside B, at his own door."})
+			required_regions = [Rect2(Vector2(189, 275), Vector2(40, 0))]
+			required_hint = "the Emerald doorway"
 		2:
-			setup({"pos": Vector2(445, 195), "coins": 1, "clock": false, "hint": "Click the Bronze stud beside the Vault."})
-			required = BRONZE
+			setup({"pos": Vector2(300, 430), "coins": 2, "clock": false,
+				"hint": "Pin B at his door, then walk east and pin A at the Vault door."})
+			required_regions = [Rect2(Vector2(189, 275), Vector2(30, 0)),
+				Rect2(Vector2(512, 143), Vector2(30, 0))]
+			required_hint = "B's door, then the Vault door"
 		3:
-			setup({"pos": Vector2(440, 170), "coins": 2, "clock": false, "hint": "Throw at the Emerald door and at the Bronze, both before the next re-plan."})
-			required = -1
+			setup({"pos": Vector2(430, 220), "coins": 2, "stale": [0, 0, 6, 1],
+				"clock": false, "hint": "Click the hall north of the partition, a step from A."})
+			required_regions = [Rect2(Vector2(330, 180), Vector2(30, 0))]
+			required_hint = "the hall north of the partition"
 	stage = "throw"
 	status = "play"
 
 
 func lesson_after_throw() -> void:
-	if chapter == 3:
-		clock_running = true
-		if coins == 0:
-			stage = "run"
-			hint = "When A leaves the doorway, go. B's dashed arrow shows him coming for the Vault."
+	thrown += 1
+	if thrown < required_regions.size():
+		hint = "Now the next coin: %s." % required_hint
 		return
 	stage = "wait_plan"
+	clock_running = false
 
 
 func lesson_tick() -> void:
 	if stage != "wait_plan" or pending_serial != serial or pending.size() != 6:
 		return
-	if chapter == 1:
+	if chapter < 3:
 		stage = "debrief"
-		hint = "ENTER  next: the handoff"
-	elif chapter == 2:
+		hint = "ENTER  continue"
+	else:
 		stage = "predict"
-		hint = "Who will stand in the Vault doorway next?   1  A    2  B    3  C    4  nobody"
+		hint = "Who ends up covering the Vault?   1  A    2  B    3  C    4  nobody"
 
 
 func lesson_key(k: int) -> bool:
 	if chapter == 0:
 		return false
 	if stage == "debrief" and k in [KEY_ENTER, KEY_KP_ENTER]:
-		start_chapter(2)
+		if chapter == 1:
+			start_chapter(2)
+		else:
+			stage = "run"
+			clock_running = true
+			hint = lesson_run_hint()
 		return true
 	if stage == "predict" and k >= KEY_1 and k <= KEY_4:
 		guess = k - KEY_1
 		stage = "run"
 		clock_running = true
-		hint = "Hide south of the partition until B has passed."
+		hint = lesson_run_hint()
 		return true
-	if status == "caught" and k in [KEY_ENTER, KEY_KP_ENTER]:
-		start_chapter(chapter)
-		return true
-	if status == "escaped" and k in [KEY_ENTER, KEY_KP_ENTER]:
-		if chapter < 3:
+	if status in ["caught", "escaped"] and k in [KEY_ENTER, KEY_KP_ENTER]:
+		if status == "caught":
+			start_chapter(chapter)
+		elif chapter < 3:
 			start_chapter(chapter + 1)
 		else:
 			chapter = 0
@@ -819,47 +1018,57 @@ func lesson_key(k: int) -> bool:
 	return stage in ["predict", "debrief"]
 
 
+func lesson_run_hint() -> String:
+	match chapter:
+		2:
+			return "B left his room and nobody can cover it in time. Take the emerald and leave by the street."
+		_:
+			return "A walks for the coin and B turns for the Vault. The dashed timer on B's footprints is your deadline. Take the diamond, leave by the street."
+
+
 func lesson_lines() -> Array:
 	match [chapter, stage]:
 		[1, "throw"], [1, "wait_plan"]:
-			return ["1 / 3   THE WATCH IS AN OPTIMIZER",
-				"Every 3 s SolverForge re-plans the guards. Each one",
-				"stays or steps to a linked post; no two share a post.",
-				"The plan with the most points wins: the numbers on",
-				"the floor. Doors pay 30 and 20, so A and B never leave.",
-				"Try the obvious: throw a coin at B's door."]
+			return ["1 / 3   A COIN ON A GUARD PINS HIM",
+				"The obvious throw: a coin right where B stands.",
+				"Investigating it pays him more than his room does,",
+				"so he stays exactly where he is.",
+				"Throw it in the marked circle."]
 		[1, "debrief"]:
-			return ["1 / 3   THE COIN PINNED HIM",
-				"The coin added 100 to the post B already holds.",
-				"Holding now earns him 120: the door stays shut.",
-				"A coin on a guard pins him there.",
-				"",
-				"ENTER  next"]
+			return ["1 / 3   PINNED",
+				"B did not move. His door is worth less than the coin,",
+				"and the coin is where he already stands.",
+				"Pinning a guard is half of every trick.",
+				"", "ENTER  next: pull him away instead"]
 		[2, "throw"], [2, "wait_plan"]:
-			return ["2 / 3   THE HANDOFF",
-				"Throw the coin next to the other door instead:",
-				"the Bronze, beside A at the Vault."]
+			return ["2 / 3   TWO COINS OPEN A ROOM",
+				"One coin is never enough: whoever stays free covers",
+				"the room for him. Pin B at his door, then walk east",
+				"and pin A at the Vault door."]
 		[2, "predict"]:
 			return ["2 / 3   PREDICT",
-				"A will walk to the coin: +103.",
-				"The Vault would stand empty. Who covers it?",
-				"",
-				"1  A     2  B     3  C     4  nobody"]
+				"Both door guards are pinned. Who covers",
+				"the Emerald room?",
+				"", "1  A     2  B     3  C     4  nobody"]
 		[2, "run"]:
-			var right := guess == 1
-			return ["2 / 3   " + ("RIGHT: B COVERS THE VAULT" if right else "B COVERS THE VAULT"),
-				"The Vault pays 30, B's door only 20. Moving B scores",
-				"%d; keeping him home scores %d. SolverForge takes" % [replan.get("score", 0), best_alternative()[1] if not best_alternative().is_empty() else 0],
-				"the higher plan, so the Emerald door opens.",
-				"Hide south of the partition, let B pass, take",
-				"the emerald, leave by the street."]
-		[3, "throw"], [3, "run"]:
-			return ["3 / 3   PIN AND PULL",
-				"The Vault holds the Last Look diamond. Pull A",
-				"with the Bronze and B covers it, unless he is",
-				"pinned: a coin on his door pays him 120 > 30.",
-				"Throw both before the next re-plan, wait for A",
-				"to leave, take the diamond, leave by the street."]
+			var right: bool = guess == 3
+			return ["2 / 3   " + ("RIGHT: NOBODY - C IS THREE HOPS AWAY" if right else "NOBODY: C TAKES THREE HOPS TO GET THERE"),
+				"The solver will not send C that far for a room worth",
+				"less than his rotunda, and the pins hold the others.",
+				"The footprints show it: nobody walks for the emerald.",
+				"GO.", "Take the emerald, leave by the street."]
+		[3, "predict"]:
+			return ["3 / 3   PREDICT",
+				"Three coins down. A is walking for the third.",
+				"Who ends up covering the Vault?",
+				"", "1  A     2  B     3  C     4  nobody"]
+		[3, "throw"], [3, "wait_plan"], [3, "run"]:
+			return ["3 / 3   PIN AND PULL, TOGETHER",
+				"The diamond's room pays the most, so it is never left",
+				"lightly - one coin is never enough. Pin B and C where",
+				"they stand, then pull A with the third: the Vault goes",
+				"stale and nobody is left to cover it. Watch the",
+				"footprints thin out. GO."]
 	return []
 
 
@@ -873,3 +1082,15 @@ func draw_lesson() -> void:
 	for i in lines.size():
 		var col := Color("7fd0b8") if i == 0 else (GOLD if lines[i].begins_with("ENTER") or lines[i].begins_with("1  A") else PAPER)
 		text(r.position + Vector2(12, 18 + 16 * i), lines[i], 12 if i > 0 else 11, col, false)
+	if chapter > 0 and stage == "throw":
+		for k in required_regions.size():
+			if k < thrown:
+				continue
+			var reg: Rect2 = required_regions[k]
+			var c: Vector2 = reg.position
+			var rr: float = reg.size.x
+			var fresh_reg: bool = k == thrown
+			draw_arc(c, rr, 0, TAU, 40, Color("7fd0b8", 0.9 if fresh_reg else 0.4), 2.5, true)
+			draw_arc(c, rr + 6 + 3 * sin(elapsed * 5), 0, TAU, 40, Color("7fd0b8", 0.35), 2, true)
+			if fresh_reg:
+				centered(c + Vector2(0, -rr - 8), "THROW HERE", 11, Color("7fd0b8"))

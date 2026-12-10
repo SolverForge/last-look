@@ -6,6 +6,10 @@ use super::domain::{FORBIDDEN, Guard, ROOMS, TARGETS, Watch};
 
 static WATCH: SolverManager<Watch> = SolverManager::new();
 
+/// One solve at a time on the shared manager; tests that drive it directly
+/// take the same lock.
+pub static WATCH_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// What the watch can observe when a beat starts: where each guard stands, what
 /// every destination costs to reach, which rooms have gone stale, and what any
 /// coin noises are worth. Cordelia is never part of it.
@@ -15,14 +19,13 @@ pub struct Situation {
     pub walk1: [[i64; TARGETS]; 3],
     pub noise_pay: [[i64; TARGETS]; 3],
     pub check1: [i64; ROOMS],
-    pub after: [[i64; TARGETS]; TARGETS],
     pub rooms: [u8; TARGETS],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Plan {
-    /// `[guard][stop]`: the stop walked this beat, then the committed next one.
-    pub routes: [[usize; 2]; 3],
+    /// The checkpoint or noise slot each guard walks to this beat.
+    pub posts: [usize; 3],
     pub hard: i64,
     pub soft: i64,
     pub moves_evaluated: u64,
@@ -30,7 +33,7 @@ pub struct Plan {
 }
 
 impl Situation {
-    fn guards(&self, routes: [[usize; 2]; 3]) -> Vec<Guard> {
+    fn guards(&self, posts: [usize; 3]) -> Vec<Guard> {
         (0..3)
             .map(|id| Guard {
                 id,
@@ -38,25 +41,20 @@ impl Situation {
                 walk1: self.walk1[id],
                 noise_pay: self.noise_pay[id],
                 check1: self.check1,
-                after: self.after,
                 rooms: self.rooms,
-                next1: Some(routes[id][0]),
-                next2: Some(routes[id][1]),
+                next1: Some(posts[id]),
             })
             .collect()
     }
 
     /// Score of any plan under the watch's rules, as (hard, soft). This is the
     /// exact mirror of the constraint set; the oracle tests keep them equal.
-    pub fn evaluate(&self, routes: [[usize; 2]; 3]) -> (i64, i64) {
-        let guards = self.guards(routes);
-        let mut hard = guards.iter().filter(|g| !g.legal1()).count() as i64
-            + guards.iter().filter(|g| !g.legal2()).count() as i64;
+    pub fn evaluate(&self, posts: [usize; 3]) -> (i64, i64) {
+        let guards = self.guards(posts);
+        let mut hard = guards.iter().filter(|g| !g.legal1()).count() as i64;
         let mut soft = 0;
         for g in &guards {
-            soft += g.noise_pay[g.t1()] - g.walk1[g.t1()]
-                + g.check1[g.rooms[g.t1()] as usize]
-                + g.after[g.t1()][g.t2()];
+            soft += g.noise_pay[g.t1()] - g.walk1[g.t1()] + g.check1[g.rooms[g.t1()] as usize];
         }
         for a in &guards {
             for b in &guards {
@@ -73,28 +71,20 @@ impl Situation {
         (-hard, soft)
     }
 
-    /// Routes the watch would even consider for guard `g`.
-    pub fn legal_routes(&self, g: usize) -> Vec<[usize; 2]> {
-        let mut out = Vec::new();
-        for t1 in 0..TARGETS {
-            if self.walk1[g][t1] >= FORBIDDEN {
-                continue;
-            }
-            for t2 in 0..TARGETS {
-                if self.after[t1][t2] > -FORBIDDEN {
-                    out.push([t1, t2]);
-                }
-            }
-        }
-        out
+    /// Targets the watch would even consider for guard `g`.
+    pub fn legal_routes(&self, g: usize) -> Vec<usize> {
+        (0..TARGETS)
+            .filter(|t| self.walk1[g][*t] < FORBIDDEN)
+            .collect()
     }
 }
 
 /// Solve the next beat of the watch with SolverForge.
 pub fn plan(situation: Situation) -> Result<Plan, String> {
+    let _guard = WATCH_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let started = Instant::now();
     let input = Watch {
-        guards: situation.guards(situation.starts.map(|s| [s, s])),
+        guards: situation.guards(situation.starts),
         score: None,
     };
     let (id, mut events) = WATCH.solve(input).map_err(|e| e.to_string())?;
@@ -104,12 +94,12 @@ pub fn plan(situation: Situation) -> Result<Plan, String> {
                 let Some(score) = solution.score else {
                     break Err("unscored plan".to_string());
                 };
-                let mut routes = [[0; 2]; 3];
+                let mut posts = [0; 3];
                 for g in &solution.guards {
-                    routes[g.id] = [g.t1(), g.t2()];
+                    posts[g.id] = g.t1();
                 }
                 break Ok(Plan {
-                    routes,
+                    posts,
                     hard: score.hard(),
                     soft: score.soft(),
                     moves_evaluated: metadata.telemetry.moves_evaluated,

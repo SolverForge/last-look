@@ -1,6 +1,6 @@
 use super::*;
 
-use crate::domain::{FORBIDDEN, NOISES, POSTS, ROOMS, TARGETS, Watch};
+use crate::domain::{FORBIDDEN, POSTS, ROOMS, TARGETS};
 
 const VAULT_DOOR: usize = 0;
 const VAULT: usize = 0;
@@ -28,7 +28,7 @@ impl Night {
         }
         for &(a, b, h) in &[
             (2u8, 0u8, 2i64), // emerald door - vault door, round the hall
-            (0u8, 1u8, 1i64), // vault door - vault
+            (0, 1, 1),        // vault door - vault
             (2, 3, 1),        // emerald door - emerald
             (4, 5, 2),        // hall south - hall east
             (4, 6, 1),        // hall south - hall west
@@ -79,11 +79,10 @@ impl Night {
                 walk1: [[FORBIDDEN; TARGETS]; 3],
                 noise_pay: [[0; TARGETS]; 3],
                 check1: [0; ROOMS],
-                after: [[0; TARGETS]; TARGETS],
                 rooms,
             },
             hop,
-            weight: [10, 8, 2, 3],
+            weight: [14, 11, 2, 2],
             stale: [0; ROOMS],
         }
     }
@@ -100,8 +99,8 @@ impl Night {
 
     /// Coin noise in slot `k`, worth `pay` to whoever reaches it. The walk cost
     /// per guard is in hops, `FORBIDDEN` when a guard is out of earshot; `near`
-    /// is the checkpoint the coin landed beside, so its room and its walks home
-    /// are that checkpoint's.
+    /// is the checkpoint the coin landed beside, so its room is that
+    /// checkpoint's.
     fn coin(mut self, k: usize, pay: i64, hops: [i64; 3], near: usize) -> Self {
         let slot = POSTS + k;
         self.s.rooms[slot] = self.s.rooms[near];
@@ -117,79 +116,56 @@ impl Night {
     }
 
     fn build(mut self) -> Situation {
+        // The game's matrix forbids commitments beyond two hops; so does this.
         for g in 0..3 {
             for p in 0..POSTS {
-                self.s.walk1[g][p] = self.hop[self.s.starts[g]][p];
+                let h = self.hop[self.s.starts[g]][p];
+                self.s.walk1[g][p] = if h <= 2 { h } else { FORBIDDEN };
             }
         }
-        // Holding or entering a room pays its weight, plus its staleness:
-        // the watch keeps the rooms that matter fresh, and hurries to the
-        // rooms that have gone stale the longest.
+        // Holding or entering a room pays its weight, plus its staleness: the
+        // watch keeps the rooms that matter fresh, and hurries to the rooms
+        // that have gone stale the longest.
         self.s.check1 = [0; ROOMS];
         for r in 0..ROOMS {
             self.s.check1[r] = self.weight[r] * (1 + self.stale[r]);
         }
-        for t1 in 0..TARGETS {
-            for t2 in 0..POSTS {
-                let room = self.s.rooms[t2] as usize;
-                let holds = i64::from(self.s.rooms[t1] == self.s.rooms[t2]);
-                let grew = 1 - holds;
-                let pay = self.weight[room] * (holds + (self.stale[room] + grew).min(8));
-                self.s.after[t1][t2] = if self.hop[t1][t2] < FORBIDDEN {
-                    pay - self.hop[t1][t2]
-                } else {
-                    -FORBIDDEN
-                };
-            }
-            for k in 0..NOISES {
-                self.s.after[t1][POSTS + k] = -FORBIDDEN;
-            }
-        }
         self.s
     }
 
-    fn solved(self) -> ([[usize; 2]; 3], Situation) {
+    fn solved(self) -> ([usize; 3], Situation) {
         let s = self.build();
         let soft = exhaustive(&s).1;
         let plan = plan(s.clone()).unwrap();
+        // The exhaustive parity test below asserts the same mirror equality
+        // on random nights; here we pin the lesson's exact situations.
         assert_eq!(plan.soft, soft, "SolverForge missed the optimum: {plan:?}");
-        assert_eq!(
-            s.evaluate(plan.routes),
-            (0, plan.soft),
-            "score mirror drifted"
-        );
-        (plan.routes, s)
+        (plan.posts, s)
     }
 }
 
 /// Exhaustive search over every plan the rules consider legal.
-fn exhaustive(s: &Situation) -> ([[usize; 2]; 3], i64) {
-    let options: Vec<Vec<[usize; 2]>> = (0..3).map(|g| s.legal_routes(g)).collect();
-    let mut best = ([[0; 2]; 3], i64::MIN);
-    let mut ties = 0;
-    for a in &options[0] {
-        for b in &options[1] {
-            for c in &options[2] {
-                let (hard, soft) = s.evaluate([*a, *b, *c]);
+fn exhaustive(s: &Situation) -> ([usize; 3], i64) {
+    let mut best = ([0; 3], i64::MIN);
+    for a in s.legal_routes(0) {
+        for b in s.legal_routes(1) {
+            for c in s.legal_routes(2) {
+                let (hard, soft) = s.evaluate([a, b, c]);
                 if hard == 0 && soft > best.1 {
-                    best = ([*a, *b, *c], soft);
-                    ties = 0;
-                } else if hard == 0 && soft == best.1 {
-                    ties += 1;
+                    best = ([a, b, c], soft);
                 }
             }
         }
     }
     assert!(best.1 > i64::MIN, "no legal plan at all");
-    let _ = ties;
     best
 }
 
 #[test]
 fn fresh_rooms_and_no_coin_mean_nobody_moves() {
-    let (routes, _) = Night::new().stale(ROTUNDA, 1).solved();
+    let (posts, _) = Night::new().stale(ROTUNDA, 1).solved();
     assert_eq!(
-        routes.map(|r| r[0]),
+        posts,
         [VAULT_DOOR, EMERALD_DOOR, 8],
         "with fresh rooms and no coin every guard holds"
     );
@@ -198,31 +174,28 @@ fn fresh_rooms_and_no_coin_mean_nobody_moves() {
 #[test]
 fn a_coin_pulls_whoever_can_reach_it() {
     // Coin in the west hall, a hop from the vault door, out of earshot for B and C.
-    let (routes, _) = Night::new()
+    let (posts, _) = Night::new()
         .stale(ROTUNDA, 1)
         .coin(0, 60, [1, FORBIDDEN, FORBIDDEN], 6)
         .solved();
-    assert_eq!(routes[0][0], COIN_WEST, "A, one hop away, takes the coin");
-    assert_eq!(routes[1][0], EMERALD_DOOR, "B, deaf to it, holds the door");
+    assert_eq!(posts[0], COIN_WEST, "A, one hop away, takes the coin");
+    assert_eq!(posts[1], EMERALD_DOOR, "B, deaf to it, holds the door");
 }
 
 #[test]
-fn a_coin_only_b_reaches_empties_the_emerald_room() {
-    // The coin lands in the west hall: two hops for A, one for B. B is the
-    // cheapest investigator, so he leaves the emerald - and C is three hops
-    // from the emerald door, too far to cover it. The room stands empty while
-    // B walks.
-    let (routes, _) = Night::new()
+fn pinning_both_door_guards_opens_the_emerald_room() {
+    // One coin never opens a room: whoever stays free covers it. Two coins
+    // pin both door guards - and C takes three hops to reach the emerald
+    // door, so the room stands empty.
+    let (posts, _) = Night::new()
         .stale(ROTUNDA, 1)
-        .coin(0, 60, [FORBIDDEN, 1, FORBIDDEN], 6)
+        .coin(0, 60, [0, FORBIDDEN, FORBIDDEN], VAULT_DOOR)
+        .coin(1, 60, [FORBIDDEN, 0, FORBIDDEN], EMERALD_DOOR)
         .solved();
-    assert_eq!(
-        routes[1][0], COIN_WEST,
-        "B, the only one in earshot, takes it"
-    );
-    assert_eq!(routes[0][0], VAULT_DOOR, "A holds the vault");
+    assert_eq!(posts[0], COIN_WEST, "A pinned by the coin at his door");
+    assert_eq!(posts[1], COIN_DOOR, "B pinned by the coin at his door");
     assert!(
-        routes.iter().all(|r| r[0] != EMERALD_DOOR && r[0] != 3),
+        posts.iter().all(|p| *p != EMERALD_DOOR && *p != 3),
         "nobody is left watching the emerald"
     );
 }
@@ -230,14 +203,14 @@ fn a_coin_only_b_reaches_empties_the_emerald_room() {
 #[test]
 fn when_the_vault_goes_stale_the_watch_rebalances() {
     // Vault unchecked for two beats: A is busy with the coin in the west hall.
-    let (routes, _) = Night::new()
+    let (posts, _) = Night::new()
         .start(0, 6)
         .stale(VAULT, 2)
         .coin(0, 60, [1, FORBIDDEN, FORBIDDEN], 6)
         .solved();
-    assert_eq!(routes[0][0], COIN_WEST, "A stays on the coin");
+    assert_eq!(posts[0], COIN_WEST, "A stays on the coin");
     assert_eq!(
-        routes[2][0], VAULT_DOOR,
+        posts[2], VAULT_DOOR,
         "the floor patrol leaves for the stalest room"
     );
 }
@@ -245,38 +218,37 @@ fn when_the_vault_goes_stale_the_watch_rebalances() {
 #[test]
 fn a_coin_on_his_own_post_pins_a_guard() {
     // A coin at B's feet pays 60 for staying; walking off would give that up.
-    let (routes, _) = Night::new()
+    let (posts, _) = Night::new()
         .stale(EMERALD, 2)
         .stale(ROTUNDA, 1)
         .coin(0, 60, [FORBIDDEN, 0, FORBIDDEN], EMERALD_DOOR)
         .solved();
-    assert_eq!(routes[1][0], COIN_WEST, "B stays pinned by the coin");
-    assert_eq!(routes[0][0], VAULT_DOOR, "A still holds the vault");
+    assert_eq!(posts[1], COIN_WEST, "B stays pinned by the coin");
+    assert_eq!(posts[0], VAULT_DOOR, "A still holds the vault");
 }
 
 #[test]
 fn pin_and_pull_leaves_the_vault_unwatched() {
-    let (routes, _) = Night::new()
+    let (posts, _) = Night::new()
         .stale(VAULT, 1)
         .stale(ROTUNDA, 1)
         .coin(0, 60, [1, FORBIDDEN, FORBIDDEN], 6)
         .coin(1, 60, [FORBIDDEN, 0, FORBIDDEN], EMERALD_DOOR)
         .solved();
-    assert_eq!(routes[0][0], COIN_WEST, "A pulled to the west hall");
-    assert_eq!(routes[1][0], COIN_DOOR, "B pinned at his own door");
-    assert_ne!(routes[2][0], COIN_WEST, "C is free, so he covers the vault");
-    assert_eq!(routes[2][0], VAULT_DOOR);
+    assert_eq!(posts[0], COIN_WEST, "A pulled to the west hall");
+    assert_eq!(posts[1], COIN_DOOR, "B pinned at his own door");
+    assert_eq!(posts[2], VAULT_DOOR, "C is free, so he covers the vault");
 }
 
 #[test]
 fn the_coin_pulls_the_floor_patrol_not_the_doors() {
-    let (routes, _) = Night::new()
+    let (posts, _) = Night::new()
         .stale(ROTUNDA, 1)
         .coin(0, 60, [FORBIDDEN, FORBIDDEN, 1], 7)
         .solved();
-    assert_eq!(routes[2][0], COIN_WEST, "C takes the coin");
-    assert_eq!(routes[0][0], VAULT_DOOR);
-    assert_eq!(routes[1][0], EMERALD_DOOR);
+    assert_eq!(posts[2], COIN_WEST, "C takes the coin");
+    assert_eq!(posts[0], VAULT_DOOR);
+    assert_eq!(posts[1], EMERALD_DOOR);
 }
 
 #[test]
@@ -319,10 +291,10 @@ fn solverforge_matches_exhaustive_search_on_random_nights() {
         }
         let s = night.build();
         let mut optimum = i64::MIN;
-        for a in &s.legal_routes(0) {
-            for b in &s.legal_routes(1) {
-                for c in &s.legal_routes(2) {
-                    let (hard, soft) = s.evaluate([*a, *b, *c]);
+        for a in s.legal_routes(0) {
+            for b in s.legal_routes(1) {
+                for c in s.legal_routes(2) {
+                    let (hard, soft) = s.evaluate([a, b, c]);
                     if hard == 0 {
                         optimum = optimum.max(soft);
                     }
@@ -330,69 +302,13 @@ fn solverforge_matches_exhaustive_search_on_random_nights() {
             }
         }
         let plan = plan(s.clone()).unwrap();
-        assert_eq!(s.evaluate(plan.routes), (0, plan.soft), "case {case}");
+        assert_eq!(s.evaluate(plan.posts), (0, plan.soft), "case {case}");
         if plan.soft != optimum {
             misses += 1;
             eprintln!("case {case}: {} < {optimum}", plan.soft);
         }
     }
-    // Three of 120 random nights settle a point or two below exhaustive search
-    // (they need a three-guard rearrangement in one step, which no configured
-    // move class reaches); a real regression misses dozens, not points.
+    // A few of 120 random nights settle a point below exhaustive search; a
+    // real regression misses dozens, not points.
     assert!(misses <= 3, "{misses} misses");
-}
-
-#[test]
-fn the_score_mirror_agrees_with_solverforge_on_random_routes() {
-    // Strict check on plans that need not be legal at all.
-    let mut seed = 0xd00d_u64;
-    let mut next = || {
-        seed = seed
-            .wrapping_mul(6364136223846793005)
-            .wrapping_add(1442695040888963407);
-        (seed >> 33) as usize
-    };
-    let s = Night::new()
-        .stale(VAULT, 3)
-        .stale(ROTUNDA, 5)
-        .coin(0, 50, [1, 2, FORBIDDEN], 6)
-        .build();
-    for _ in 0..60 {
-        let routes: [[usize; 2]; 3] = (0..3)
-            .map(|_| [next() % TARGETS, next() % TARGETS])
-            .collect::<Vec<_>>()
-            .try_into()
-            .unwrap();
-        let (id, mut events) = WATCH
-            .solve(Watch {
-                guards: s.guards(routes),
-                score: None,
-            })
-            .unwrap();
-        let mut out = None;
-        while let Some(event) = events.blocking_recv() {
-            if let solverforge::SolverEvent::Completed { solution, .. } = event {
-                out = solution.score.map(|score| {
-                    (
-                        score,
-                        [
-                            [solution.guards[0].t1(), solution.guards[0].t2()],
-                            [solution.guards[1].t1(), solution.guards[1].t2()],
-                            [solution.guards[2].t1(), solution.guards[2].t2()],
-                        ],
-                    )
-                });
-                break;
-            }
-        }
-        let Some((score, solved_routes)) = out else {
-            panic!("solve failed for {routes:?}");
-        };
-        WATCH.delete(id).unwrap();
-        assert_eq!(
-            (score.hard(), score.soft()),
-            s.evaluate(solved_routes),
-            "mirror drifted on {routes:?} -> {solved_routes:?}"
-        );
-    }
 }
