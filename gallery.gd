@@ -777,7 +777,7 @@ func lesson_after_throw() -> void:
 		clock_running = true
 		if coins == 0:
 			stage = "run"
-			hint = "Watch the plan card. When A leaves the doorway, go."
+			hint = "When A leaves the doorway, go. B's dashed arrow shows him coming for the Vault."
 		return
 	stage = "wait_plan"
 
