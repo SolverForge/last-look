@@ -1,263 +1,712 @@
 extends Node2D
-const FLOOR=Rect2(36,108,700,460)
-const EXIT=Vector2(385,128)
-const START=Vector2(385,550)
-const POSTS=[Vector2(130,185),Vector2(385,185),Vector2(638,185),Vector2(638,325),Vector2(638,460),Vector2(385,460),Vector2(130,460),Vector2(130,325)]
-const WALLS=[Rect2(237,242,22,148),Rect2(493,242,22,148),Rect2(304,306,150,24)]
-const CASES=[Vector2(288,494),Vector2(78,265),Vector2(537,157)]
-const NAMES=["Moonstone", "Fire opal", "Black diamond"]
-const VALUES=[1,2,4]
-const COLORS=[Color("8cdbd6"),Color("f49175"),Color("b9a2ef")]
-const BEAT=2.8
-var watch=NightWatch.new()
-var status="ready"
-var lesson=false
-var quiet=[]
-var predicted=-1
-var feedback=""
-const LETTERS=["A","B","C"]
-const POST_NAMES=["NW","north door","NE","east","SE","reception","SW","west case"]
-var p=START
-var facing=-PI/2
-var gait=0.0
-var moving=false
-var starts=[0,2,5]
-var ends=[0,2,5]
-var future=[]
-var waiting=false
-var serial=0
-var requested=-1
-var t=0.0
-var age=[5,12,4,8,2,5,11,7]
-var known_empty=[false,false,false]
-var guards=[]
-var angles=[0.0,PI,PI]
-var old_angles=[0.0,PI,PI]
-var exposed=[0.0,0.0,0.0]
-var taken=[false,false,false]
-var coins=2
-var sound_post=-1
-var ttl=0
-var lift=0.0
-var lifting=-1
-var elapsed=0.0
-var hint="Case 01 is closest. Learn the way out."
-var best=0
-var best_time=0.0
-var aim=5
-var muted=false
-var phase=0
-var cfg=ConfigFile.new()
-var audio=AudioStreamPlayer.new()
-func _ready():
- position=Vector2(55,-88.5);scale=Vector2(1.165,1.165);RenderingServer.set_default_clear_color(Color("0b141b"))
- add_child(audio)
- if cfg.load("user://record.cfg")==OK:
-  best=int(cfg.get_value("record","haul",0)); best_time=float(cfg.get_value("record","seconds",0)); muted=bool(cfg.get_value("sound","mute",false))
- reset_run()
-func reset_run():
- watch=NightWatch.new(); status="ready";p=START;facing=-PI/2;t=0;elapsed=0;starts=[6,0,3];ends=starts.duplicate();future=[];waiting=false;serial=0;requested=-1;age=[11,20,0,11,4,1,18,15];known_empty=[false,false,false];guards=[POSTS[6],POSTS[0],POSTS[3]];angles=[0.0,PI,PI];old_angles=angles.duplicate();exposed=[0.0,0.0,0.0];taken=[false,false,false];coins=2;sound_post=-1;ttl=0;lift=0;lifting=-1;hint="Lift a jewel, then leave by the north fire exit.";aim=5;phase=0;lesson=false;predicted=-1;quiet=[];feedback="";submit()
-func submit():
- var weights=PackedInt32Array(age)
- for i in 3:
-  if !known_empty[i]: weights[[5,7,2][i]]+=5
- if ttl>0: weights[sound_post]+=100
- requested=serial;waiting=watch.request(PackedInt32Array(ends),weights)
-func poll():
- if waiting:
-  var result=watch.poll()
-  if result.size()==6:
-   waiting=false
-   if requested==serial: future=Array(result)
- if !waiting and requested!=serial: submit()
-func advance():
- starts=ends.duplicate();old_angles=angles.duplicate();t=0;phase+=1
- for n in 8: age[n]=mini(age[n]+3,40)
- for n in starts: age[n]=0
- for i in 3:
-  if starts.has([5,7,2][i]) and taken[i]: known_empty[i]=true
- if future.size()==6: ends=[future[0],future[2],future[4]]
- else: ends=starts.duplicate()
- future=[];ttl=maxi(0,ttl-1);serial+=1;poll()
-func haul():
- var n=0
- for i in 3:
-  if taken[i]: n+=VALUES[i]
- return n
-func save_settings():
- cfg.set_value("sound","mute",muted);cfg.set_value("record","haul",best);cfg.set_value("record","seconds",best_time);cfg.save("user://record.cfg")
-func finish(win:bool):
- status="escaped" if win else "caught"
- if win and (haul()>best or (haul()==best and elapsed<best_time)):
-  best=haul();best_time=elapsed;save_settings()
- chirp(720 if win else 120,0.25)
-func chirp(hz:float,seconds:float):
- if muted:return
- var wav=AudioStreamWAV.new();wav.mix_rate=16000;wav.format=AudioStreamWAV.FORMAT_8_BITS
- var bytes=PackedByteArray();bytes.resize(int(seconds*16000))
- for i in bytes.size():bytes[i]=int(36*sin(TAU*hz*i/16000)*pow(1.0-float(i)/bytes.size(),2))&255
- wav.data=bytes;audio.stream=wav;audio.play()
-func legal(v:Vector2):
- if !FLOOR.grow(-9).has_point(v):return false
- for r in WALLS:
-  if r.grow(9).has_point(v):return false
- for c in CASES:
-  if Rect2(c-Vector2(21,15),Vector2(42,30)).grow(8).has_point(v):return false
- return true
-func ray_len(o:Vector2,dir:Vector2,reach:float)->float:
- var dist=reach
- for wall in WALLS:
-  var a=wall.position;var b=wall.end
-  var corners=[a,Vector2(b.x,a.y),b,Vector2(a.x,b.y)]
-  for i in 4:
-   var hit=Geometry2D.segment_intersects_segment(o,o+dir*dist,corners[i],corners[(i+1)%4]);if hit!=null:dist=o.distance_to(hit)
- return dist
-func throw_coin(n:int):
- if coins<=0:hint="No coins left.";return
- if p.distance_to(POSTS[n])>250:hint="Aim at a closer brass floor stud.";return
- if ray_len(p,p.direction_to(POSTS[n]),p.distance_to(POSTS[n]))+1<p.distance_to(POSTS[n]):hint="The partition blocks that throw.";return
- coins-=1;aim=n;chirp(1350,0.12);hint="Coin landed. No guard heard it."
- for g in guards:
-  if g.distance_to(POSTS[n])<=265:
-   sound_post=n;ttl=3;serial+=1;future=[];hint="Coin heard. Watch the other guards.";poll();break
-func nearest(v:Vector2):
- var n=0
- for i in 8:
-  if POSTS[i].distance_to(v)<POSTS[n].distance_to(v):n=i
- return n
-func _unhandled_input(e):
- if e is InputEventMouseButton and e.pressed and e.button_index==MOUSE_BUTTON_LEFT and status=="play":throw_coin(nearest(get_local_mouse_position()))
- if !(e is InputEventKey) or !e.pressed or e.echo:return
- if status=="ready" and e.keycode==KEY_SPACE and future.size()==6:
-  quiet=future.duplicate();lesson=true;status="predict";return
- if status=="predict" and e.keycode in [KEY_1,KEY_2,KEY_3]:
-  predicted=e.keycode-KEY_1;status="reveal";throw_coin(5);return
- if status=="reveal" and e.keycode in [KEY_ENTER,KEY_SPACE] and future.size()==6:
-  status="play";advance();hint="Lift a jewel, then leave by the north fire exit.";return
- match e.keycode:
-  KEY_ENTER, KEY_SPACE:
-   if status=="ready" and future.size()==6:status="play";advance()
-   elif status in ["caught","escaped"]:reset_run()
-   elif status=="play":throw_coin(aim)
-  KEY_TAB:aim=(aim+1)%8
-  KEY_R:reset_run()
-  KEY_M:muted=!muted;save_settings()
-  KEY_ESCAPE:
-   if status=="play":status="pause"
-   elif status=="pause":status="play"
-func _notification(what):
- if what==NOTIFICATION_APPLICATION_FOCUS_OUT and status=="play":status="pause"
-func _physics_process(dt):
- queue_redraw()
- if status=="pause":return
- poll()
- if status!="play":return
- var d=Vector2(int(Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT))-int(Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT)),int(Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN))-int(Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP)))
- step(dt,d,Input.is_key_pressed(KEY_E))
-func step(dt:float,d:Vector2,interact:bool):
- elapsed+=dt;t+=dt
- if t>=BEAT:advance()
- moving=d.length_squared()>0
- if moving:
-  d=d.normalized();facing=d.angle();gait+=dt*12
-  var x=p+Vector2(d.x,0)*110*dt;if legal(x):p=x
-  var y=p+Vector2(0,d.y)*110*dt;if legal(y):p=y
- for i in 3:
-  var a:Vector2=POSTS[starts[i]];var b:Vector2=POSTS[ends[i]]
-  guards[i]=a.lerp(b,clampf((t-0.42)/(BEAT-0.42),0,1));var angle=old_angles[i] if a==b else a.direction_to(b).angle();angles[i]=lerp_angle(old_angles[i],angle,minf(1,t/0.42))
-  var g:Vector2=guards[i];var dist=g.distance_to(p);var seen=watch.in_cone(g,Vector2.from_angle(angles[i]),p,116.0,cos(0.52)) and ray_len(g,g.direction_to(p),dist)+0.01>=dist
-  exposed[i]=exposed[i]+dt if seen else 0.0
-  if exposed[i]>=0.35 or dist<16:hint="Watch %02d spotted you."%(i+1);finish(false);return
- if interact and p.distance_to(EXIT)<28 and haul()>0:finish(true);return
- var near=-1
- for i in 3:
-  if !taken[i] and p.distance_to(CASES[i])<43:near=i
- if near!=lifting or moving or !interact:lift=0
- lifting=near
- if near>=0 and interact and !moving:
-  lift+=dt
-  if lift>=0.8:taken[near]=true;lift=0;hint="%s lifted. Bank it or go deeper."%NAMES[near];chirp(850,0.13)
-const THIEF=preload("res://assets/cordelia/overhead.svg")
-const GUARD=preload("res://assets/kenney/hitman1_stand.png")
-const PORTRAITS=[preload("res://assets/cordelia/cordelia-scrutiny.png"),preload("res://assets/cordelia/cordelia-resolve.png"),preload("res://assets/cordelia/cordelia-relief.png")]
-const INK=Color("101e25")
-const PAPER=Color("eae5d8")
-const GOLD=Color("dcb773")
-const MUTED=Color("acbcb6")
-func label(at:Vector2,s:String,size:int,col:Color=PAPER):draw_string(ThemeDB.fallback_font,at,s,HORIZONTAL_ALIGNMENT_LEFT,-1,size,col)
-func rect(x,y,width,height,col):draw_rect(Rect2(x,y,width,height),col)
-func _draw():
- draw_texture_rect(preload("res://assets/glass-wing.svg"),Rect2(0,76,784,520),false)
- for i in 8:
-  draw_arc(POSTS[i],5,0,TAU,16,Color("8c8169"),1.5,true)
-  if i==aim:draw_arc(POSTS[i],10,0,TAU,24,GOLD,2,true)
- for i in 3:
-  var g:Vector2=guards[i];var poly=PackedVector2Array([g]);for j in 27:
-   var dir=Vector2.from_angle(angles[i]-0.52+j*1.04/26);poly.append(g+dir*ray_len(g,dir,116))
-  draw_colored_polygon(poly,Color(0.86,0.42,0.11,0.27));draw_polyline(poly,Color(0.54,0.27,0.09,0.6),1,true);draw_line(g,poly[-1],Color(0.54,0.27,0.09,0.6),1,true)
-  var end:Vector2=POSTS[ends[i]];var delta=end-g
-  for j in range(15,int(delta.length()),14):
-   var foot=g+delta.normalized()*j;draw_line(foot,foot+delta.normalized()*6,Color("e8ded0"),3,true)
-  if future.size()==6:
-   var to:Vector2=POSTS[future[i*2]];for j in range(8,int(end.distance_to(to)),13):draw_circle(end+end.direction_to(to)*j,1.8,Color("cccbb1"))
- for wall in WALLS:
-  draw_rect(Rect2(wall.position+Vector2(4,6),wall.size),Color("98988b"));draw_rect(wall,Color("37494a"));draw_line(wall.position,wall.position+Vector2(wall.size.x,0),GOLD,3)
- label(Vector2(320,327),"G L A S S   W I N G",12,GOLD)
- for i in 3:
-  var c:Vector2=CASES[i];rect(c.x-23,c.y-14,48,35,Color("8d9288"));rect(c.x-23,c.y-19,46,32,Color("415655"));rect(c.x-20,c.y-17,40,26,Color("688583"));draw_line(c+Vector2(-19,-15),c+Vector2(16,-15),PAPER,2)
-  if !taken[i]:
-   var jewel=PackedVector2Array([c+Vector2(-9,-4),c+Vector2(-4,-10),c+Vector2(5,-10),c+Vector2(10,-4),c+Vector2(0,6)]);draw_colored_polygon(jewel,COLORS[i]);draw_line(jewel[1],jewel[4],PAPER,1)
-  tag(c+Vector2(-18,34),NAMES[i],10)
- rect(EXIT.x-34,104,68,9,Color("7fd0b8"));tag(EXIT+Vector2(-28,12),"FIRE EXIT",11,Color("7fd0b8"))
- if ttl>0:draw_arc(POSTS[sound_post],13+8*sin(elapsed*6),0,TAU,24,Color("bb681a"),2,true)
- for i in 3:
-  var g:Vector2=guards[i];draw_set_transform(g,angles[i],Vector2.ONE);draw_texture_rect(GUARD,Rect2(-16,-20,32,40),false);draw_set_transform(Vector2.ZERO);tag(g+Vector2(11,-15),LETTERS[i],12)
- draw_set_transform(p,facing,Vector2.ONE);var stride=sin(gait)*4 if moving else 0.0;draw_line(Vector2(-9+stride,-5),Vector2(1+stride,-5),INK,5,true);draw_line(Vector2(-9-stride,5),Vector2(1-stride,5),INK,5,true);draw_texture_rect(THIEF,Rect2(-22,-22,44,44),false);draw_set_transform(Vector2.ZERO)
- if exposed.max()>0:draw_arc(p,21,-PI/2,-PI/2+TAU*minf(1,exposed.max()/0.35),35,Color("b73426"),4,true)
- if lifting>=0:label(p+Vector2(-24,-24),"HOLD E",13,INK)
- if lift>0:rect(p.x-18,p.y+22,36*lift/0.8,3,GOLD)
- draw_instruction()
-func tag(at:Vector2,text:String,size:int,col:Color=PAPER):
- draw_string_outline(ThemeDB.fallback_font,at,text,HORIZONTAL_ALIGNMENT_LEFT,-1,size,4,Color("172529"));label(at,text,size,col)
-func path_mark(origin:Vector2,target:Vector2,col:Color,dashed:bool):
- if origin.distance_to(target)<5:return
- var dir=origin.direction_to(target);var a=origin+dir*20;var b=target-dir*8
- if dashed:draw_dashed_line(a,b,col,2,6,true)
- else:draw_line(a,b,col,2.4,true)
- draw_colored_polygon(PackedVector2Array([b,b-dir*11+dir.orthogonal()*4,b-dir*11-dir.orthogonal()*4]),col)
-func draw_instruction():
- var title="";var subtitle=""
- if status in ["ready","predict","reveal"]:
-  var showing=quiet if status=="predict" or (status=="reveal" and Input.is_key_pressed(KEY_Q)) else future
-  if showing.size()==6:
-   for i in 3:
-    if i==2:continue
-    var o:Vector2=POSTS[starts[i]];var dest:Vector2=POSTS[showing[i*2]]
-    if status=="reveal" and quiet.size()==6 and showing!=quiet:path_mark(o,POSTS[quiet[i*2]],Color("95aba8"),true)
-    path_mark(o,dest,GOLD if i==0 else Color("9ff5e1"),false)
-  tag(POSTS[1]+Vector2(-30,-18),"NORTH DOOR",11);tag(POSTS[7]+Vector2(12,5),"WEST CASE",11);tag(POSTS[5]+Vector2(14,5),"COIN TARGET",11,GOLD)
- match status:
-  "ready":
-   title="Last Look   /   The night watch";subtitle="SPACE   Learn the patrol trick       ENTER   Free heist"
-  "predict":
-   title="A covers the west case. B is headed to the north door."
-   subtitle="Your coin will draw A south. Who takes the west case?      1  A      2  B      3  C"
-  "reveal":
-   title="The watch is replanning…";subtitle="The only change is the sound at reception."
-   if future.size()==6:
-    var cover=-1
-    for i in 3:
-     if future[i*2]==quiet[0]:cover=i
-    if cover>=0:
-     title=("Correct. " if predicted==cover else "Look again. ")+"%s covers the west case; the north door opens."%LETTERS[cover]
-    subtitle="Dashes: old orders. Arrows: new orders.     Hold Q to compare.     ENTER to move."
-  "caught":title="Caught in the light.";subtitle=hint+"    ENTER   Try again"
-  "escaped":title="Clean getaway.";subtitle="Banked %d / 7 in %.1f s.     ENTER   Try again"%[haul(),elapsed]
-  "pause":title="Watch suspended.";subtitle="ESC   Resume      R   Restart      M   Sound"
-  "play":
-   if lesson and phase==1:title="B left the north door to cover A’s post. The black diamond and fire exit are open."
-   else:title=hint
-   subtitle="Arrows / WASD   Move     E   Lift or exit     Space   Toss     Tab   Aim     Esc   Pause"
- rect(-60,580,910,50,Color("0b141b"));draw_line(Vector2(-60,580),Vector2(850,580),Color("8a8e7c"),1)
- label(Vector2(0,597),title,14,PAPER);label(Vector2(0,614),subtitle,11,GOLD)
- label(Vector2(640,597),"◆ %d / 7    ◉ %d    BEST %d"%[haul(),coins,best],13,PAPER)
+## Last Look: Cordelia against a night watch that SolverForge re-plans every beat.
+
+# ---------------------------------------------------------------- floor plan
+const STRIP_Y := 584.0
+const FLOOR := Rect2(20, 16, 984, 554)
+const WALLS := [ # block movement and sight
+	Rect2(404, 16, 14, 134), Rect2(606, 16, 14, 134), Rect2(404, 136, 86, 14), Rect2(534, 136, 86, 14),
+	Rect2(20, 150, 176, 14), Rect2(20, 406, 176, 14), Rect2(182, 150, 14, 103), Rect2(182, 297, 14, 123),
+	Rect2(290, 250, 90, 12), Rect2(644, 250, 90, 12),
+	Rect2(462, 352, 100, 64),
+]
+const CASES := [Rect2(340, 440, 60, 26), Rect2(624, 440, 60, 26)] # glass: block movement only
+const START := Vector2(512, 548)
+const STREET := Vector2(512, 562)
+const JEWELS := [Vector2(92, 282), Vector2(512, 70)]
+const JEWEL_NAMES := ["Emerald", "Last Look diamond"]
+const JEWEL_VALUES := [2, 5]
+const JEWEL_COLORS := [Color("4fd18b"), Color("cfe9ff")]
+
+# ---------------------------------------------------------------- the watch
+const VAULT := 0
+const EMERALD := 1
+const BRONZE := 2
+const RING := [3, 4, 5, 6, 7, 8]
+const POST_POS := [Vector2(512, 143), Vector2(189, 275), Vector2(660, 178),
+	Vector2(512, 300), Vector2(740, 330), Vector2(740, 505), Vector2(512, 505), Vector2(284, 505), Vector2(284, 330)]
+const POST_NAMES := ["Vault door", "Emerald door", "Bronze", "Rotunda N", "Rotunda NE", "Rotunda SE", "Rotunda S", "Rotunda SW", "Rotunda NW"]
+const EDGES := [[0, 1], [0, 2], [3, 4], [4, 5], [5, 6], [6, 7], [7, 8], [8, 3]]
+const DUTY := [30, 20, 3]
+const NOISE := 100
+const AGE_CAP := 9
+const SEARCH := 2 # boundaries a guard stands at a noise before it is cleared
+const WALK_COST := 2
+const LETTERS := ["A", "B", "C"]
+const GUARD_COLORS := [Color("f2c14e"), Color("7fd6e8"), Color("e58f8f")]
+const BEAT := 3.0
+const TURN := 0.4
+const SIGHT := 130.0
+const HALF_ANGLE := 0.55
+const EXPOSURE := 0.35
+const CONTACT := 18.0
+const SPEED := 110.0
+const THROW_RANGE := 300.0
+const LIFT := 0.8
+
+var watch := NightWatch.new()
+var reach := PackedInt32Array()
+var status := "title" # title, play, pause, caught, escaped
+var p := START
+var facing := -PI / 2
+var gait := 0.0
+var moving := false
+var starts := [VAULT, EMERALD, 3]
+var ends := [VAULT, EMERALD, 3]
+var pending := [] # [a, b, c, soft, moves, micros] solved for the next boundary
+var pending_serial := -1
+var serial := 0
+var in_flight := -1
+var age := {}
+var noise := {} # post -> boundaries a guard has stood there
+var guards := [Vector2.ZERO, Vector2.ZERO, Vector2.ZERO]
+var angles := [0.0, 0.0, 0.0]
+var exposed := [0.0, 0.0, 0.0]
+var t := 0.0
+var clock_running := true
+var taken := [false, false]
+var coins := 3
+var lift := 0.0
+var lifting := -1
+var elapsed := 0.0
+var hint := ""
+var aim := -1
+var aim_by_key := false
+var replan := {} # explanation of the latest coin-driven replan
+var before_coin := []
+var hesitated := false
+var best := 0
+var best_time := 0.0
+var muted := false
+var cfg := ConfigFile.new()
+var audio := AudioStreamPlayer.new()
+
+
+func _ready() -> void:
+	RenderingServer.set_default_clear_color(Color("0b141b"))
+	add_child(audio)
+	for p_ in POST_POS.size():
+		reach.append(1 << p_)
+	for e in EDGES:
+		reach[e[0]] |= 1 << e[1]
+		reach[e[1]] |= 1 << e[0]
+	if cfg.load("user://record.cfg") == OK:
+		best = int(cfg.get_value("record", "haul", 0))
+		best_time = float(cfg.get_value("record", "seconds", 0.0))
+		muted = bool(cfg.get_value("sound", "mute", false))
+	setup({})
+
+
+## Reset the gallery. `o` may override: pos, coins, starts, ages, clock, hint.
+func setup(o: Dictionary) -> void:
+	watch = NightWatch.new()
+	p = o.get("pos", START)
+	facing = -PI / 2
+	starts = o.get("starts", [VAULT, EMERALD, 3]).duplicate()
+	ends = starts.duplicate()
+	age = o.get("ages", {3: 0, 4: 4, 5: 6, 6: 8, 7: 5, 8: 2}).duplicate()
+	noise = {}
+	for i in 3:
+		guards[i] = POST_POS[starts[i]]
+		angles[i] = face_of(starts[i])
+	exposed = [0.0, 0.0, 0.0]
+	taken = [false, false]
+	coins = o.get("coins", 3)
+	lift = 0.0
+	lifting = -1
+	elapsed = 0.0
+	t = 0.0
+	clock_running = o.get("clock", true)
+	aim = -1
+	replan = {}
+	before_coin = []
+	hint = o.get("hint", "Take a jewel and leave by the street door.")
+	pending = []
+	pending_serial = -1
+	in_flight = -1
+	serial += 1
+	request()
+
+
+func face_of(post: int) -> float:
+	if post == VAULT:
+		return PI / 2
+	if post == EMERALD:
+		return 0.0
+	if post == BRONZE:
+		return PI
+	return (Vector2(512, 400) - POST_POS[post]).angle()
+
+
+# ---------------------------------------------------------------- planning
+## What every post is worth when the next leg starts, given where guards will stand.
+func forecast(at: Array) -> PackedInt32Array:
+	var v := PackedInt32Array([DUTY[0], DUTY[1], DUTY[2], 0, 0, 0, 0, 0, 0])
+	for r in RING:
+		v[r] = 0 if at.has(r) else mini(int(age.get(r, 0)) + 1, AGE_CAP)
+	for n in noise:
+		if int(noise[n]) + (1 if at.has(n) else 0) < SEARCH:
+			v[n] += NOISE
+	return v
+
+
+func request() -> void:
+	if in_flight >= 0:
+		return
+	if watch.request(PackedInt32Array(ends), reach, forecast(ends)):
+		in_flight = serial
+
+
+func poll() -> void:
+	if in_flight >= 0:
+		var r := watch.poll()
+		if r.size() == 6:
+			if in_flight == serial:
+				pending = Array(r)
+				pending_serial = serial
+				if before_coin.size() == 3 and replan.get("serial", -1) == serial:
+					explain_replan()
+			in_flight = -1
+	if in_flight < 0 and pending_serial != serial:
+		request()
+
+
+func evaluate(posts: Array, values: PackedInt32Array) -> int:
+	var r := watch.evaluate(PackedInt32Array(ends), reach, values, PackedInt32Array(posts))
+	return r[1] if r.size() == 2 and r[0] == 0 else -9999
+
+
+func explain_replan() -> void:
+	var values := forecast(ends)
+	var now := [pending[0], pending[1], pending[2]]
+	replan["score"] = pending[3]
+	replan["moves"] = pending[4]
+	replan["micros"] = pending[5]
+	replan["ignore"] = evaluate(before_coin, values)
+	replan["values"] = values
+	replan["changed"] = []
+	for g in 3:
+		if now[g] != before_coin[g]:
+			var alt := now.duplicate()
+			alt[g] = before_coin[g]
+			replan["changed"].append([g, evaluate(alt, values)])
+
+
+func boundary() -> void:
+	starts = ends.duplicate()
+	for r in RING:
+		age[r] = 0 if starts.has(r) else mini(int(age.get(r, 0)) + 1, AGE_CAP)
+	for n in noise.keys():
+		if starts.has(n):
+			noise[n] += 1
+		if noise[n] >= SEARCH:
+			noise.erase(n)
+	hesitated = pending_serial != serial or pending.size() != 6
+	if not hesitated:
+		ends = [pending[0], pending[1], pending[2]]
+	t = 0.0
+	serial += 1
+	pending = []
+	poll()
+
+
+func throw_coin(post: int) -> bool:
+	var why := throw_problem(post)
+	if why != "":
+		hint = why
+		return false
+	coins -= 1
+	before_coin = [pending[0], pending[1], pending[2]] if pending.size() == 6 else ends.duplicate()
+	noise[post] = 0
+	serial += 1
+	replan = {"serial": serial, "post": post}
+	hint = "The watch heard a coin at the %s." % POST_NAMES[post]
+	chirp(1350, 0.12)
+	poll()
+	return true
+
+
+func throw_problem(post: int) -> String:
+	if post < 0:
+		return "Aim at a brass stud."
+	if coins <= 0:
+		return "No coins left."
+	var d: float = p.distance_to(POST_POS[post])
+	if d > THROW_RANGE:
+		return "Too far to throw."
+	if ray_len(p, p.direction_to(POST_POS[post]), d) + 1.0 < d:
+		return "A wall is in the way."
+	return ""
+
+
+# ---------------------------------------------------------------- simulation
+func legal(v: Vector2) -> bool:
+	if not FLOOR.grow(-9).has_point(v):
+		return false
+	for r in WALLS + CASES:
+		if r.grow(9).has_point(v):
+			return false
+	return true
+
+
+func ray_len(o: Vector2, dir: Vector2, dist: float) -> float:
+	for wall in WALLS:
+		var a: Vector2 = wall.position
+		var b: Vector2 = wall.end
+		var c := [a, Vector2(b.x, a.y), b, Vector2(a.x, b.y)]
+		for i in 4:
+			var hit = Geometry2D.segment_intersects_segment(o, o + dir * dist, c[i], c[(i + 1) % 4])
+			if hit != null:
+				dist = o.distance_to(hit)
+	return dist
+
+
+func sees(i: int, target: Vector2) -> bool:
+	var g: Vector2 = guards[i]
+	var d := g.distance_to(target)
+	return watch.in_cone(g, Vector2.from_angle(angles[i]), target, SIGHT, cos(HALF_ANGLE)) \
+		and ray_len(g, g.direction_to(target), d) + 0.01 >= d
+
+
+func move_guards() -> void:
+	for i in 3:
+		var a: Vector2 = POST_POS[starts[i]]
+		var b: Vector2 = POST_POS[ends[i]]
+		if a == b:
+			guards[i] = a
+			angles[i] = lerp_angle(angles[i], face_of(ends[i]), 0.2)
+			continue
+		var walk := clampf((t - TURN) / (BEAT - TURN - 0.35), 0.0, 1.0)
+		guards[i] = a.lerp(b, walk)
+		var want := a.direction_to(b).angle() if walk < 1.0 else face_of(ends[i])
+		angles[i] = lerp_angle(angles[i], want, 0.25)
+
+
+func step(dt: float, d: Vector2, interact: bool) -> void:
+	poll()
+	if status != "play":
+		return
+	elapsed += dt
+	if clock_running:
+		t += dt
+		if t >= BEAT:
+			boundary()
+	moving = d.length_squared() > 0.0
+	if moving:
+		d = d.normalized()
+		facing = d.angle()
+		gait += dt * 12.0
+		var x := p + Vector2(d.x, 0) * SPEED * dt
+		if legal(x):
+			p = x
+		var y := p + Vector2(0, d.y) * SPEED * dt
+		if legal(y):
+			p = y
+	move_guards()
+	for i in 3:
+		exposed[i] = exposed[i] + dt if sees(i, p) else 0.0
+		if exposed[i] >= EXPOSURE or guards[i].distance_to(p) < CONTACT:
+			hint = "Guard %s caught you." % LETTERS[i]
+			finish(false)
+			return
+	if interact and p.distance_to(STREET) < 30.0 and haul() > 0:
+		finish(true)
+		return
+	var near := -1
+	for j in 2:
+		if not taken[j] and p.distance_to(JEWELS[j]) < 34.0:
+			near = j
+	if near != lifting or moving or not interact:
+		lift = 0.0
+	lifting = near
+	if near >= 0 and interact and not moving:
+		lift += dt
+		if lift >= LIFT:
+			taken[near] = true
+			lift = 0.0
+			hint = "%s in the bag. Leave by the street door, or try for more." % JEWEL_NAMES[near]
+			chirp(850, 0.13)
+
+
+func haul() -> int:
+	var n := 0
+	for j in 2:
+		if taken[j]:
+			n += JEWEL_VALUES[j]
+	return n
+
+
+func finish(win: bool) -> void:
+	status = "escaped" if win else "caught"
+	if win and (haul() > best or (haul() == best and elapsed < best_time)):
+		best = haul()
+		best_time = elapsed
+		save_settings()
+	chirp(720.0 if win else 120.0, 0.25)
+
+
+func save_settings() -> void:
+	cfg.set_value("sound", "mute", muted)
+	cfg.set_value("record", "haul", best)
+	cfg.set_value("record", "seconds", best_time)
+	cfg.save("user://record.cfg")
+
+
+func chirp(hz: float, seconds: float) -> void:
+	if muted:
+		return
+	var wav := AudioStreamWAV.new()
+	wav.mix_rate = 16000
+	wav.format = AudioStreamWAV.FORMAT_8_BITS
+	var bytes := PackedByteArray()
+	bytes.resize(int(seconds * 16000))
+	for i in bytes.size():
+		bytes[i] = int(36 * sin(TAU * hz * i / 16000) * pow(1.0 - float(i) / bytes.size(), 2)) & 255
+	wav.data = bytes
+	audio.stream = wav
+	audio.play()
+
+
+# ---------------------------------------------------------------- input
+func nearest_post(v: Vector2, radius: float) -> int:
+	var best_post := -1
+	for i in POST_POS.size():
+		var d: float = POST_POS[i].distance_to(v)
+		if d <= radius and (best_post < 0 or d < POST_POS[best_post].distance_to(v)):
+			best_post = i
+	return best_post
+
+
+func cycle_aim() -> void:
+	var options := []
+	for i in POST_POS.size():
+		if throw_problem(i) == "":
+			options.append(i)
+	options.sort_custom(func(a, b): return p.distance_to(POST_POS[a]) < p.distance_to(POST_POS[b]))
+	if options.is_empty():
+		aim = -1
+		hint = "No stud within throwing range."
+		return
+	var k := options.find(aim)
+	aim = options[(k + 1) % options.size()]
+	aim_by_key = true
+
+
+func _unhandled_input(e: InputEvent) -> void:
+	if e is InputEventMouse:
+		var at: Vector2 = make_input_local(e).position
+		var hover := nearest_post(at, 40.0)
+		if e is InputEventMouseMotion and (hover >= 0 or not aim_by_key):
+			aim = hover
+			aim_by_key = false
+		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT and status == "play":
+			throw_coin(hover)
+	if not (e is InputEventKey) or not e.pressed or e.echo:
+		return
+	key(e.keycode)
+
+
+func key(k: int) -> void:
+	match k:
+		KEY_ENTER, KEY_KP_ENTER:
+			if status in ["title", "caught", "escaped"]:
+				setup({})
+				status = "play"
+		KEY_TAB, KEY_Q:
+			if status == "play":
+				cycle_aim()
+		KEY_SPACE:
+			if status == "play":
+				throw_coin(aim)
+		KEY_R:
+			setup({})
+			status = "play"
+		KEY_H:
+			show_card = not show_card
+		KEY_M:
+			muted = not muted
+			save_settings()
+		KEY_ESCAPE:
+			if status == "play":
+				status = "pause"
+			elif status == "pause":
+				status = "play"
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and status == "play":
+		status = "pause"
+
+
+func _physics_process(dt: float) -> void:
+	queue_redraw()
+	if status != "play":
+		poll()
+		return
+	var d := Vector2(
+		int(Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT)) - int(Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT)),
+		int(Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN)) - int(Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP)))
+	step(dt, d, Input.is_key_pressed(KEY_E))
+
+# ---------------------------------------------------------------- drawing
+const THIEF := preload("res://assets/cordelia/overhead.svg")
+const GUARD := preload("res://assets/kenney/hitman1_stand.png")
+const FLOOR_ART := preload("res://assets/glass-wing.svg")
+const INK := Color("0b141b")
+const PAPER := Color("eee8da")
+const GOLD := Color("e0b96a")
+const MUTED := Color("9fb0ab")
+const DANGER := Color("e0563f")
+const OK_GREEN := Color("8fe0a0")
+var show_card := true
+
+
+func font() -> Font:
+	return ThemeDB.fallback_font
+
+
+func text(at: Vector2, s: String, size: int, col: Color = PAPER, outline := true) -> void:
+	if outline:
+		draw_string_outline(font(), at, s, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 4, Color(0.04, 0.07, 0.09, 0.9))
+	draw_string(font(), at, s, HORIZONTAL_ALIGNMENT_LEFT, -1, size, col)
+
+
+func centered(at: Vector2, s: String, size: int, col: Color = PAPER) -> void:
+	var w := font().get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	text(at - Vector2(w / 2, 0), s, size, col)
+
+
+func arrow(a: Vector2, b: Vector2, col: Color, dashed: bool, width := 2.5) -> void:
+	if a.distance_to(b) < 4:
+		return
+	var dir := a.direction_to(b)
+	var tip := b - dir * 15
+	var tail := a + dir * 14
+	if dashed:
+		draw_dashed_line(tail, tip, col, width, 7, true)
+	else:
+		draw_line(tail, tip, col, width, true)
+	var n := dir.orthogonal()
+	draw_colored_polygon(PackedVector2Array([tip + dir * 9, tip - dir * 3 + n * 6, tip - dir * 3 - n * 6]), col)
+
+
+func _draw() -> void:
+	draw_texture_rect(FLOOR_ART, Rect2(0, 0, 1024, STRIP_Y), false)
+	draw_street()
+	for c in CASES:
+		draw_rect(c.grow(3), Color(0, 0, 0, 0.25))
+		draw_rect(c, Color(0.75, 0.92, 0.95, 0.28))
+		draw_rect(c, Color(0.85, 0.96, 1.0, 0.7), false, 1.5)
+	draw_jewels()
+	draw_cones()
+	draw_orders()
+	draw_posts()
+	for i in WALLS.size():
+		draw_wall(WALLS[i], i == WALLS.size() - 1)
+	draw_guards()
+	draw_cordelia()
+	draw_aim()
+	if show_card:
+		draw_card()
+	draw_strip()
+	draw_overlay()
+
+
+func draw_street() -> void:
+	draw_rect(Rect2(470, 566, 84, 18), Color("19303a"))
+	draw_rect(Rect2(470, 566, 84, 3), Color("7fd0b8"))
+	centered(Vector2(512, 581), "STREET", 11, Color("7fd0b8"))
+
+
+func draw_wall(r: Rect2, sculpture: bool) -> void:
+	if sculpture:
+		var c := r.get_center()
+		draw_rect(r.grow(4), Color(0, 0, 0, 0.3))
+		draw_rect(r, Color("39463f"))
+		draw_rect(r, GOLD.darkened(0.3), false, 2)
+		draw_circle(c, 22, Color("6b5434"))
+		draw_circle(c + Vector2(-4, -4), 15, Color("9a7a48"))
+		draw_circle(c + Vector2(-7, -8), 6, Color("c9a467"))
+		return
+	draw_rect(Rect2(r.position + Vector2(3, 5), r.size), Color(0, 0, 0, 0.35))
+	draw_rect(r, Color("26343a"))
+	draw_rect(Rect2(r.position, Vector2(r.size.x, 3)), Color("4d6168"))
+	draw_rect(r, Color("13201f"), false, 1)
+
+
+func draw_jewels() -> void:
+	for j in 2:
+		var c: Vector2 = JEWELS[j]
+		draw_circle(c, 22, Color(0, 0, 0, 0.25))
+		draw_circle(c, 18, Color("2c3b3d"))
+		draw_arc(c, 18, 0, TAU, 32, GOLD.darkened(0.2), 2, true)
+		if taken[j]:
+			continue
+		var glow := 0.55 + 0.25 * sin(elapsed * 3 + j)
+		draw_circle(c, 30, Color(JEWEL_COLORS[j], 0.12 * glow))
+		var gem := PackedVector2Array([c + Vector2(-9, -2), c + Vector2(-4, -9), c + Vector2(4, -9), c + Vector2(9, -2), c + Vector2(0, 10)])
+		draw_colored_polygon(gem, JEWEL_COLORS[j])
+		draw_polyline(PackedVector2Array([gem[0], gem[1], gem[2], gem[3], gem[4], gem[0]]), Color(1, 1, 1, 0.8), 1, true)
+		draw_line(gem[1], gem[4], Color(1, 1, 1, 0.6), 1, true)
+
+
+func cone(i: int) -> PackedVector2Array:
+	var g: Vector2 = guards[i]
+	var poly := PackedVector2Array([g])
+	for k in 25:
+		var dir := Vector2.from_angle(angles[i] - HALF_ANGLE + k * 2 * HALF_ANGLE / 24)
+		poly.append(g + dir * ray_len(g, dir, SIGHT))
+	return poly
+
+
+func draw_cones() -> void:
+	for i in 3:
+		var poly := cone(i)
+		var hot: bool = exposed[i] > 0.0
+		draw_colored_polygon(poly, Color(DANGER if hot else GUARD_COLORS[i], 0.30 if hot else 0.16))
+		draw_polyline(poly + PackedVector2Array([poly[0]]), Color(GUARD_COLORS[i], 0.55), 1, true)
+
+
+func draw_orders() -> void:
+	for i in 3:
+		var col: Color = GUARD_COLORS[i]
+		if starts[i] != ends[i]:
+			arrow(guards[i], POST_POS[ends[i]], col, false, 3)
+		if pending.size() == 6 and pending[i] != ends[i]:
+			arrow(POST_POS[ends[i]], POST_POS[pending[i]], Color(col, 0.85), true, 2.5)
+
+
+func draw_posts() -> void:
+	var values := forecast(ends)
+	for i in POST_POS.size():
+		var c: Vector2 = POST_POS[i]
+		var duty := i < 3
+		var loud := noise.has(i)
+		if loud:
+			var pulse := 18 + 6 * sin(elapsed * 7)
+			draw_arc(c, pulse, 0, TAU, 32, Color("ff9a3c"), 3, true)
+			draw_arc(c, pulse + 9, 0, TAU, 32, Color("ff9a3c", 0.4), 2, true)
+		draw_circle(c, 13, Color(0.05, 0.08, 0.1, 0.85))
+		draw_arc(c, 13, 0, TAU, 28, GOLD if duty else MUTED, 2, true)
+		centered(c + Vector2(0, 5), str(values[i]), 13, Color("ffb35c") if values[i] >= NOISE else PAPER)
+		if duty:
+			var at: Vector2 = [Vector2(450, 172), Vector2(205, 322), Vector2(700, 183)][i]
+			centered(at, POST_NAMES[i].to_upper(), 10, GOLD)
+
+
+func draw_guards() -> void:
+	for i in 3:
+		var g: Vector2 = guards[i]
+		draw_set_transform(g, angles[i], Vector2(1.15, 1.15))
+		draw_texture_rect(GUARD, Rect2(-16, -20, 32, 40), false)
+		draw_set_transform(Vector2.ZERO)
+		var badge := g + Vector2(15, -17)
+		draw_circle(badge, 9, GUARD_COLORS[i])
+		centered(badge + Vector2(0, 5), LETTERS[i], 12, INK)
+
+
+func draw_cordelia() -> void:
+	if status == "title":
+		return
+	draw_set_transform(p, facing, Vector2.ONE)
+	var stride := sin(gait) * 4.0 if moving else 0.0
+	draw_line(Vector2(-9 + stride, -5), Vector2(1 + stride, -5), INK, 5, true)
+	draw_line(Vector2(-9 - stride, 5), Vector2(1 - stride, 5), INK, 5, true)
+	draw_texture_rect(THIEF, Rect2(-22, -22, 44, 44), false)
+	draw_set_transform(Vector2.ZERO)
+	var worst: float = exposed.max()
+	if worst > 0:
+		draw_arc(p, 24, -PI / 2, -PI / 2 + TAU * minf(1.0, worst / EXPOSURE), 32, DANGER, 4, true)
+	if lifting >= 0:
+		centered(p + Vector2(0, -28), "HOLD E", 12, GOLD)
+	if lift > 0:
+		draw_rect(Rect2(p.x - 18, p.y + 24, 36 * lift / LIFT, 3), GOLD)
+	if haul() > 0 and p.distance_to(STREET) < 30:
+		centered(p + Vector2(0, -28), "E  LEAVE", 12, Color("7fd0b8"))
+
+
+func draw_aim() -> void:
+	if status != "play" or aim < 0:
+		return
+	var c: Vector2 = POST_POS[aim]
+	var why := throw_problem(aim)
+	var col := OK_GREEN if why == "" else DANGER
+	draw_dashed_line(p, c, Color(col, 0.7), 1.5, 5, true)
+	draw_arc(c, 20, 0, TAU, 32, col, 2.5, true)
+	for k in 4:
+		var d := Vector2.from_angle(k * PI / 2)
+		draw_line(c + d * 16, c + d * 26, col, 2.5, true)
+	var label := (("SPACE" if aim_by_key else "CLICK") + "  throw coin") if why == "" else why
+	text(c + Vector2(24, -14), label, 12, col)
+
+
+func plan_line(g: int) -> String:
+	var from: String = POST_NAMES[ends[g]]
+	if pending.size() != 6:
+		return "%s  %s  …" % [LETTERS[g], from]
+	if pending[g] == ends[g]:
+		return "%s  holds %s" % [LETTERS[g], from]
+	return "%s  %s → %s" % [LETTERS[g], from, POST_NAMES[pending[g]]]
+
+
+func draw_card() -> void:
+	var r := Rect2(718, 22, 280, 132)
+	draw_rect(r, Color(0.03, 0.06, 0.08, 0.88))
+	draw_rect(Rect2(r.position, Vector2(r.size.x, 2)), GOLD)
+	text(r.position + Vector2(12, 20), "NEXT WATCH PLAN · SOLVERFORGE", 11, GOLD, false)
+	var values := forecast(ends)
+	for g in 3:
+		var y := 42 + g * 18
+		text(r.position + Vector2(12, y), plan_line(g), 12, GUARD_COLORS[g], false)
+		if pending.size() == 6:
+			var pts: int = values[pending[g]] - (WALK_COST if pending[g] != ends[g] else 0)
+			text(r.position + Vector2(240, y), "%+d" % pts, 12, PAPER, false)
+	if pending.size() == 6:
+		text(r.position + Vector2(12, 100), "score %d   ·   %d moves tried in %.1f ms" % [pending[3], pending[4], pending[5] / 1000.0], 11, MUTED, false)
+	if replan.has("score") and replan.get("serial", -1) == pending_serial:
+		text(r.position + Vector2(12, 120), replan_reason(), 11, Color("ffb35c"), false)
+	else:
+		text(r.position + Vector2(12, 120), "Numbers on the floor = points per post.", 11, MUTED, false)
+
+
+func replan_reason() -> String:
+	var post: int = replan["post"]
+	for c in replan["changed"]:
+		if c[0] != 2 or replan["changed"].size() == 1:
+			return "If %s kept its old order: %d (%+d)." % [LETTERS[c[0]], c[1], c[1] - replan["score"]]
+	if ends.has(post):
+		return "%s already stands there: holding earns %d now." % [LETTERS[ends.find(post)], replan["values"][post]]
+	return "Coin out of reach this beat; the plan holds."
+
+
+func draw_strip() -> void:
+	draw_rect(Rect2(0, STRIP_Y, 1024, 640 - STRIP_Y), INK)
+	draw_line(Vector2(0, STRIP_Y), Vector2(1024, STRIP_Y), Color("39484a"), 1)
+	text(Vector2(20, STRIP_Y + 22), hint, 15, PAPER, false)
+	text(Vector2(20, STRIP_Y + 44), "WASD move · E lift / leave · click stud or TAB + SPACE throw · H plan card · ESC pause", 11, GOLD, false)
+	text(Vector2(744, STRIP_Y + 22), "BAG %d/7   COINS %d   BEST %d" % [haul(), coins, best], 13, PAPER, false)
+	var c := Vector2(990, STRIP_Y + 28)
+	draw_arc(c, 13, 0, TAU, 32, Color("39484a"), 4, true)
+	draw_arc(c, 13, -PI / 2, -PI / 2 + TAU * t / BEAT, 32, GOLD, 4, true)
+	text(Vector2(744, STRIP_Y + 44), "next re-plan in %.1f s" % maxf(0.0, BEAT - t), 11, MUTED, false)
+
+
+func draw_overlay() -> void:
+	if status == "play":
+		return
+	var titles := {"title": "LAST LOOK", "caught": "Caught.", "escaped": "Clean getaway.", "pause": "Paused."}
+	var lines := {
+		"title": ["Every 3 seconds SolverForge re-plans the night watch.", "Each guard takes one post next to its own; no two share one;", "the plan that collects the most points wins. A coin adds 100 points to a post.", "", "ENTER  start the heist"],
+		"caught": [hint, "", "ENTER  try again"],
+		"escaped": ["Banked %d / 7 in %.1f seconds." % [haul(), elapsed], "", "ENTER  go again"],
+		"pause": ["ESC  resume   ·   R  restart   ·   M  sound"],
+	}
+	var r := Rect2(212, 196, 600, 188)
+	draw_rect(Rect2(0, 0, 1024, STRIP_Y), Color(0.02, 0.04, 0.05, 0.55))
+	draw_rect(r, Color(0.04, 0.07, 0.09, 0.94))
+	draw_rect(Rect2(r.position, Vector2(r.size.x, 3)), GOLD)
+	text(r.position + Vector2(28, 48), titles[status], 34, PAPER, false)
+	var y := 82
+	for l in lines[status]:
+		text(r.position + Vector2(30, y), l, 15, GOLD if l.begins_with("ENTER") or l.begins_with("ESC") else PAPER, false)
+		y += 22
