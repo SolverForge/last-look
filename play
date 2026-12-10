@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/last-look-target}"
+bin="${GODOT_BIN:-$(command -v godot || command -v godot4 || true)}"
+if [[ ! -x "$bin" ]]; then printf '%s\n' 'Set GODOT_BIN to a Godot 4.7 executable.' >&2; exit 1; fi
+cargo build --release --locked
+install -Dm755 "$CARGO_TARGET_DIR/release/liblast_look.so" bin/liblast_look.so
+"$bin" --headless --editor --quit --path .
+exec "$bin" --path . "$@"
