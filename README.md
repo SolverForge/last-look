@@ -4,25 +4,22 @@ Cordelia is in a museum after hours. Two jewels, two guarded doors, a few coins.
 
 ## What SolverForge decides
 
-Every 3 seconds SolverForge re-plans all three guards at once. Each guard either holds its post or walks to a linked one. Two guards never share or swap a post. Every post is worth points, and the plan that collects the most wins:
+Every 3 seconds SolverForge re-plans all three guards at once, choosing the plan worth the most points. Each guard walks to one stop - a checkpoint or a coin he heard land:
 
-- **Vault door: 30. Emerald door: 20.** A and B stand in those doorways, so a quiet watch never opens them. A test proves neither jewel can be reached while they hold.
-- **Rotunda posts:** one point per beat nobody has checked them. That is what keeps guard C patrolling.
-- **A coin: +100** on the stud it lands on.
-- **Walking: −2** per guard that moves.
+- **Rooms go stale.** Entering a room pays its weight times the beats since anyone was last seen there: the Vault 14, the Emerald room 11, the main hall and rotunda 2 each. The guards always weigh the room that has waited the longest.
+- **A coin is worth 60, 40, then 20** on three beats. Whoever can reach it cheapest walks for it; guards more than two hops away, or out of earshot, never consider it at all.
+- **Walking costs a point a hop**, and two guards never share a stop.
 
-The numbers are painted on the floor, and the plan card shows SolverForge's next orders, their score and the runner-up it rejected. Throwing a coin re-plans the watch at once.
+Two guards start pinned to the jewel rooms, and the rooms they leave go stale fast - so the solver is always weighing a door against a noise, and the player who reads its footprints knows exactly which gap it just priced in.
 
 ## The lesson
 
 ENTER on the title runs three short steps on the live solver:
 
-| 1 · Pin | 2 · Handoff | 3 · Pin and pull |
+| 1 · Pin | 2 · Two coins | 3 · Pin and pull |
 |---|---|---|
-| ![A coin on B's own door pins him there](artifacts/lesson-1-pin.png) | ![A walks to the coin; B leaves his door to cover the Vault](artifacts/lesson-2-handoff.png) | ![B is pinned, A is pulled away, nobody covers the Vault](artifacts/lesson-3-vault.png) |
-| The obvious throw, at B's door, earns him 120 for holding it. The door stays shut. | A coin next to the Vault draws A. Predict who covers the Vault, then use the door B leaves. | Pin B and pull A in the same beat. The Vault stands empty until the pin wears off. |
-
-![Predict step: who will stand in the Vault doorway next?](artifacts/lesson-2-predict.png)
+| ![A coin on B's own door pins him there](artifacts/2-pin.png) | ![Both door guards pinned, C three hops away](artifacts/4-pull.png) | ![The Vault heist: three coins against the watch](artifacts/6-free.png) |
+| The obvious throw, at B's door, pays him more than his room: he stays exactly where he is. | One coin is never enough - whoever stays free covers for him. Pin both door guards and C is three hops from the emerald: the room stands open. | The diamond: pin B and C where they stand, pull A with the third coin, and beat the timer on his footprints. |
 
 After the lesson, the full heist starts with both jewels and three coins. F on the title skips the lesson.
 
@@ -36,18 +33,17 @@ With Rust and Godot 4.7 installed, run `./play`. Set `GODOT_BIN` if Godot is not
 | F | Full heist from the title |
 | WASD / arrows | Move |
 | Hold E | Lift a jewel; at the street door, leave with the bag |
-| Click a brass stud | Throw a coin there (in range, not behind a wall) |
-| Tab, then Space | Select a stud and throw with the keyboard |
-| 1 to 4 | Answer the lesson's prediction |
-| H | Hide or show the plan card |
+| Click anywhere | Throw a coin there - in range, not behind a wall |
+| Tab, then Space | Cycle a suggested spot and throw with the keyboard |
+| H | What SolverForge sees: room pays, staleness, coin values, plan cost |
 | Escape / R / M | Pause, restart, mute |
 
-Solid arrows are guards walking now; dashed arrows are their next orders. Being seen for a third of a second, or touched, ends the run.
+Solid arrows are guards walking, with their arrival timer; a dashed ghost is the plan that just faded. The ring around a checkpoint fills as its room goes stale. Being seen for a third of a second, or touched, ends the run.
 
 ## Tests
 
-- `cargo test --release --locked`: the lesson's four situations solve as intended, and SolverForge reaches the exhaustive-search optimum on 200 random nights.
-- `godot --headless --path . --script tests/heist.gd` (after `./play` has imported the project): proves both jewels are unreachable without coins, checks the controls, plays each trick twice on the same route (with the coin Cordelia escapes, without it she is caught), and walks through the whole lesson.
+- `cargo test --release --locked`: the lesson's situations solve as intended, and SolverForge reaches the exhaustive-search optimum on 120 random nights.
+- `godot --headless --path . --script tests/heist.gd` (after `./play` has imported the project): proves both jewels are unreachable without coins, exercises TAB+SPACE and free clicks, replays each trick with and without its coins on identical routes (escape against caught), and covers the whole lesson.
 - `tools/package` builds the Linux archive with the native library and notices; it needs matching Godot export templates.
 
 Code: Apache-2.0. The shared geometry keeps the Grim Delver MIT notice. Kenney and Lucide notices are in `assets/`. Cordelia is a SolverForge character; her overhead sprite was drawn for this game.
