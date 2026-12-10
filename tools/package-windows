@@ -27,7 +27,8 @@ done
 cmp bin/last_look.dll dist/last-look-win/last_look.dll
 case "$(uname -s)" in \
     MINGW*|MSYS*|CYGWIN*) \
-        powershell.exe -NoProfile -Command "Compress-Archive -Path 'LastLook.exe','LastLook.pck','last_look.dll' -DestinationPath '..\\last-look-windows-x86_64.zip' -Force" ;; \
+        out_w=$(cygpath -w "$PWD/dist/last-look-win") && \
+        powershell.exe -NoProfile -Command "Compress-Archive -Path '$out_w\\LastLook.exe','$out_w\\LastLook.pck','$out_w\\last_look.dll' -DestinationPath '$out_w\\..\\last-look-windows-x86_64.zip' -Force" ;; \
     *) (cd dist/last-look-win && zip -q ../last-look-windows-x86_64.zip LastLook.exe LastLook.pck last_look.dll) ;; \
 esac
 test -s dist/last-look-windows-x86_64.zip
