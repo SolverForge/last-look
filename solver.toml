@@ -1,3 +1,5 @@
+random_seed = 42
+move_thread_count = "none"
 [termination]
 seconds_spent_limit=1
 [[phases]]
@@ -5,4 +7,4 @@ type="construction_heuristic"
 [[phases]]
 type="local_search"
 [phases.termination]
-step_count_limit=64
+step_count_limit=240

@@ -46,14 +46,14 @@ mod tests {
     use super::*;
     #[test]
     fn coin_redistributes_watch() {
-        let s = [0, 2, 5];
-        let d = [1, 12, 1, 16, 2, 1, 11, 1];
-        let quiet = plan(s, d).unwrap();
-        let mut heard = d;
-        heard[7] = 100;
-        let noisy = plan(s, heard).unwrap();
-        println!("quiet={quiet:?} heard={noisy:?}");
-        assert!(noisy.iter().step_by(2).any(|&v| v == 7));
-        assert_ne!(quiet, noisy);
+        let starts = [6, 0, 3];
+        let weights = [11, 20, 5, 11, 4, 6, 18, 20];
+        let quiet = plan(starts, weights).unwrap();
+        let mut heard = weights;
+        heard[5] += 100;
+        let coin = plan(starts, heard).unwrap();
+        assert_eq!((quiet[0], quiet[2]), (7, 1));
+        assert_eq!((coin[0], coin[2]), (5, 7));
+        println!("quiet={quiet:?}; coin={coin:?}");
     }
 }
