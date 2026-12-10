@@ -1,5 +1,28 @@
 # Changelog
 
+All notable changes to this project will be documented in this file. See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
+
+## [0.1.1](https://github.com/SolverForge/last-look/compare/v0.1.0...v0.1.1) (2026-12-10)
+
+
+### Features
+
+* **cast:** alternate the run strides and center every expression ([fe41a9a](https://github.com/SolverForge/last-look/commit/fe41a9ab5475654e0265c1ed91dc1762298c1347))
+* **cast:** paint her walk and give every runway its own face ([41cadab](https://github.com/SolverForge/last-look/commit/41cadabdb4910ec1f33f915bc24beb54574d3182))
+* contralateral strides, clear brief portrait, resonant score engine ([b1edd83](https://github.com/SolverForge/last-look/commit/b1edd830fd955546884978b87e92644f675dfa45))
+* **song:** humanize the performances and deepen both arrangements ([7c1f05e](https://github.com/SolverForge/last-look/commit/7c1f05ecd636a6c01fcc84bb234f8d876d4d6c2d))
+
+
+### Bug Fixes
+
+* **menu:** seat the brief portrait beside its text, not across the room ([56aa0f5](https://github.com/SolverForge/last-look/commit/56aa0f578b5eb973bced88bac61c2f591976f92b))
+
+
+### Documentation
+
+* **cast:** provenance for the walk frame ([42298e3](https://github.com/SolverForge/last-look/commit/42298e3d0c86da22c5c162c5d3c68d9ec7047ed3))
+
+
 ## 0.1.0 - 2026-12-10
 
 First release of Last Look: a museum heist against a SolverForge-planned watch.

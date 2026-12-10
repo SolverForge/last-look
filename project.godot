@@ -2,7 +2,7 @@ config_version=5
 [application]
 config/name="Last Look"
 run/main_scene="res://gallery.tscn"
-config/version="0.1.0"
+config/version="0.1.1"
 [display]
 window/size/viewport_width=1024
 window/size/viewport_height=576
