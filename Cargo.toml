@@ -1,0 +1,15 @@
+[package]
+name = "last-look"
+version = "0.1.0"
+edition = "2024"
+[lib]
+crate-type = ["cdylib", "rlib"]
+[dependencies]
+solverforge = "=0.32.2"
+solverforge-core = "=0.32.2"
+godot = { version = "=0.5.4", default-features = false, features = ["api-4-7"] }
+serde = {version="1",features=["derive"]}
+[profile.dev]
+debug=0
+[profile.release]
+strip=true
