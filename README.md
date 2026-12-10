@@ -4,7 +4,7 @@
 
 Cordelia is in a museum after hours. Two jewels, two guarded doors, ten coins. The night watch is planned by SolverForge, and the only way in is to make it plan the door open.
 
-**▶ [Watch the 48-second heist, with sound](assets/media/last-look-busted.mp4)**
+![48 seconds of the evidence beat: the coin moves the watch, the watch learns, and the door Cordelia opened is closed behind her](assets/media/last-look-busted.mp4)
 
 ![Seed Round: Cordelia works the main hall while the watch holds its posts](artifacts/practice-heist.png)
 
