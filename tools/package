@@ -11,7 +11,9 @@ cp LICENSE LICENSE-Grim-Delver dist/last-look/notices/
 cp assets/kenney/License.txt dist/last-look/notices/Kenney.txt
 cp assets/lucide/LICENSE dist/last-look/notices/Lucide.txt
 cp assets/cordelia/SOURCE.md dist/last-look/notices/Cordelia.md
-cp README.md dist/last-look/
+cp README.md Makefile dist/last-look/
+mkdir -p dist/last-look/assets
+cp -r assets/mascot dist/last-look/assets/
 mkdir -p dist/last-look/artifacts
 cp artifacts/practice-*.png dist/last-look/artifacts/
 tar -C dist -czf dist/last-look-linux-x86_64.tar.gz last-look

@@ -3,3 +3,4 @@
 /dist/
 /bin/*.so
 /export_credentials.cfg
+/.cache/

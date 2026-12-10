@@ -1,0 +1,120 @@
+# Last Look Makefile
+# Godot 4.7 museum-heist showcase: Rust GDExtension build, engine gate,
+# Linux packaging and the csemver release train.
+
+# ============== Colors & Symbols ==============
+ifeq ($(NO_COLOR),)
+COLOR := $(shell [ -t 2 ] && echo 1)
+endif
+ifeq ($(COLOR),1)
+AMBER := \033[38;2;224;185;106m
+GREEN := \033[92m
+CYAN  := \033[96m
+RED   := \033[91m
+GRAY  := \033[90m
+BOLD  := \033[1m
+RESET := \033[0m
+endif
+
+CHECK := ✓
+CROSS := ✗
+ARROW := ▸
+
+# ============== Project Metadata ==============
+VERSION       := $(shell sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+GODOT_VERSION := 4.7.1-stable
+GODOT         := Godot_v$(GODOT_VERSION)_linux.x86_64
+CACHE         := .cache/godot
+GODOT_BIN     ?= $(shell command -v godot || command -v godot4 || echo "$(CACHE)/$(GODOT)")
+
+# ============== Phony Targets ==============
+.PHONY: help banner build fmt fmt-check clippy test godot-editor godot-templates \
+        game package ci-local release-dry release clean
+
+.DEFAULT_GOAL := help
+
+# ============== Help ==============
+help: banner
+	@printf "  $(GREEN)%-16s$(RESET) %s\n" "build" "compile the GDExtension and install it into bin/"
+	@printf "  $(GREEN)%-16s$(RESET) %s\n" "fmt" "format the Rust sources"
+	@printf "  $(GREEN)%-16s$(RESET) %s\n" "fmt-check" "verify formatting"
+	@printf "  $(GREEN)%-16s$(RESET) %s\n" "clippy" "lint with -D warnings"
+	@printf "  $(GREEN)%-16s$(RESET) %s\n" "test" "run the solver tests"
+	@printf "  $(GREEN)%-16s$(RESET) %s\n" "godot-editor" "download Godot $(GODOT_VERSION) into $(CACHE)/"
+	@printf "  $(GREEN)%-16s$(RESET) %s\n" "godot-templates" "also install the export templates"
+	@printf "  $(GREEN)%-16s$(RESET) %s\n" "game" "import the project and run the engine checks"
+	@printf "  $(GREEN)%-16s$(RESET) %s\n" "package" "export the Linux build into dist/"
+	@printf "  $(GREEN)%-16s$(RESET) %s\n" "ci-local" "fmt-check, clippy, test, game"
+	@printf "  $(GREEN)%-16s$(RESET) %s\n" "release-dry" "preview the next release"
+	@printf "  $(GREEN)%-16s$(RESET) %s\n" "release" "gate, cut the release with csemver, gate the release commit"
+	@printf "  $(GREEN)%-16s$(RESET) %s\n" "clean" "remove build, editor and package output"
+	@printf "\n"
+
+banner:
+	@printf "$(AMBER)$(BOLD)LAST LOOK$(RESET)  $(GRAY)v$(VERSION)$(RESET) $(GRAY)heist against a solver-planned watch$(RESET)\n\n"
+
+# ============== Build ==============
+build: banner
+	@printf "$(CYAN)$(ARROW) $(BOLD)Building the GDExtension...$(RESET)\n"
+	@cargo build --release --locked && \
+		install -m755 target/release/liblast_look.so bin/liblast_look.so && \
+		printf "$(GREEN)$(CHECK) bin/liblast_look.so v$(VERSION)$(RESET)\n" || \
+		(printf "$(RED)$(CROSS) Build failed$(RESET)\n" && exit 1)
+
+# ============== Checks ==============
+fmt:
+	cargo fmt
+
+fmt-check:
+	cargo fmt --check
+
+clippy:
+	cargo clippy --release --locked --all-targets -- -D warnings
+
+test:
+	cargo test --release --locked
+
+# ============== Godot toolchain ==============
+godot-editor:
+	@mkdir -p $(CACHE)
+	@if [ ! -x "$(CACHE)/$(GODOT)" ]; then \
+		printf "$(CYAN)$(ARROW) Downloading Godot $(GODOT_VERSION)...$(RESET)\n"; \
+		curl -fsSL -o $(CACHE)/godot.zip "https://github.com/godotengine/godot-builds/releases/download/$(GODOT_VERSION)/$(GODOT).zip"; \
+		unzip -q -o $(CACHE)/godot.zip -d $(CACHE); \
+		chmod +x $(CACHE)/$(GODOT); \
+	fi
+
+godot-templates: godot-editor
+	@if [ ! -d "$$HOME/.local/share/godot/export_templates/$(subst -stable,.stable,$(GODOT_VERSION))" ]; then \
+		printf "$(CYAN)$(ARROW) Downloading export templates...$(RESET)\n"; \
+		curl -fsSL -o $(CACHE)/templates.tpz "https://github.com/godotengine/godot-builds/releases/download/$(GODOT_VERSION)/Godot_v$(GODOT_VERSION)_export_templates.tpz"; \
+		mkdir -p $$HOME/.local/share/godot/export_templates; \
+		unzip -q -o $(CACHE)/templates.tpz -d $$HOME/.local/share/godot/export_templates; \
+		mv $$HOME/.local/share/godot/export_templates/templates $$HOME/.local/share/godot/export_templates/$(subst -stable,.stable,$(GODOT_VERSION)); \
+	fi
+
+# ============== Game gate ==============
+game: build
+	@printf "$(CYAN)$(ARROW) $(BOLD)Engine checks...$(RESET)\n"
+	@"$(GODOT_BIN)" --headless --editor --quit --path .
+	@"$(GODOT_BIN)" --headless --audio-driver Dummy --path . --script tests/heist.gd
+
+# ============== Packaging ==============
+package: build godot-templates
+	@GODOT_BIN="$(GODOT_BIN)" ./tools/package
+
+# ============== Release train ==============
+ci-local: fmt-check clippy test game
+
+release-dry: banner
+	csemver --dry-run
+
+release:
+	@$(MAKE) --no-print-directory ci-local NO_BANNER=1
+	csemver
+	@printf "$(CYAN)$(ARROW) $(BOLD)Gating the release commit...$(RESET)\n"
+	@$(MAKE) --no-print-directory ci-local NO_BANNER=1
+
+clean:
+	@rm -rf .godot dist $(CACHE)
+	@cargo clean
