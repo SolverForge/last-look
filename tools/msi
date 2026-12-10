@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+command -v wixl >/dev/null
+version=$(sed -n 's/^config\/version="\([^"]*\)"/\1/p' project.godot)
+mkdir -p dist/last-look-win
+wixl -a x64 -o "dist/LastLook-$version-setup.msi" packaging/msi/LastLook.wxs
+echo "dist/LastLook-$version-setup.msi"

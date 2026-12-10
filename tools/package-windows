@@ -4,15 +4,20 @@ cd "$(dirname "$0")/.."
 godot=${GODOT_BIN:-godot}
 target=x86_64-pc-windows-gnu
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-target}
-command -v wixl >/dev/null
 cargo build --release --locked --target "$target"
 install -m 755 "$CARGO_TARGET_DIR/$target/release/last_look.dll" bin/last_look.dll
 mkdir -p dist/last-look-win
 touch dist/.gdignore
 "$godot" --headless --path . --editor --import
-"$godot" --headless --path . --export-release Windows "$PWD/dist/last-look-win/LastLook.exe"
+# The Windows engine needs a Windows-style absolute export path, even when
+# the build runs from Git Bash on a windows runner.
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) export_path="$(cygpath -w "$PWD")\\dist\\last-look-win\\LastLook.exe" ;;
+    *)                    export_path="$PWD/dist/last-look-win/LastLook.exe" ;;
+esac
+"$godot" --headless --path . --export-release Windows "$export_path"
 for file in LastLook.exe LastLook.pck last_look.dll; do
     test -s "dist/last-look-win/$file"
 done
 cmp bin/last_look.dll dist/last-look-win/last_look.dll
-wixl -a x64 -o dist/last-look-windows-x86_64.msi packaging/msi/LastLook.wxs
+(cd dist/last-look-win && zip -q ../last-look-windows-x86_64.zip LastLook.exe LastLook.pck last_look.dll)

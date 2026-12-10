@@ -29,7 +29,7 @@ GODOT_BIN     ?= $(shell command -v godot || command -v godot4 || echo "$(CACHE)
 
 # ============== Phony Targets ==============
 .PHONY: help banner build fmt fmt-check clippy test godot-editor godot-templates \
-        game package package-windows run install uninstall ci-local release-dry release clean
+        game package package-windows msi run install uninstall ci-local release-dry release clean
 
 .DEFAULT_GOAL := help
 
@@ -45,6 +45,7 @@ help: banner
 	@printf "  $(GREEN)%-16s$(RESET) %s\n" "game" "import the project and run the engine checks"
 	@printf "  $(GREEN)%-16s$(RESET) %s\n" "package" "export the Linux build into dist/"
 	@printf "  $(GREEN)%-16s$(RESET) %s\n" "package-windows" "cross-build the Windows x64 MSI into dist/"
+	@printf "  $(GREEN)%-16s$(RESET) %s\n" "msi" "compile the Windows MSI installer into dist/"
 	@printf "  $(GREEN)%-16s$(RESET) %s\n" "run" "launch the packaged game (packages it first if missing)"
 	@printf "  $(GREEN)%-16s$(RESET) %s\n" "install" "install the game to $(PREFIX)/share/last-look + bin link"
 	@printf "  $(GREEN)%-16s$(RESET) %s\n" "uninstall" "remove the installed game"
@@ -109,6 +110,9 @@ package: build godot-templates
 
 package-windows: build godot-templates
 	@GODOT_BIN="$(GODOT_BIN)" bash tools/package-windows
+
+msi:
+	@bash tools/msi
 
 # ============== Play & install ==============
 PREFIX ?= $(HOME)/.local
