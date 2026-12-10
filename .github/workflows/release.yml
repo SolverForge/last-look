@@ -62,11 +62,12 @@ jobs:
           GODOT_VERSION=4.7.1-stable
           mkdir -p .cache/godot
           curl -fsSL -o .cache/godot/godot.zip "https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_win64.exe.zip"
-          unzip -q -o .cache/godot/godot.zip -d .cache/godot
+          powershell.exe -NoProfile -Command "Expand-Archive -Path '.cache\\godot\\godot.zip' -DestinationPath '.cache\\godot' -Force"
           curl -fsSL -o .cache/godot/templates.tpz "https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_export_templates.tpz"
           roaming=$(cygpath -u "$APPDATA")
           mkdir -p "$roaming/Godot/export_templates"
-          unzip -q -o .cache/godot/templates.tpz -d "$roaming/Godot/export_templates"
+          roaming_w=$(cygpath -w "$roaming/Godot/export_templates")
+          powershell.exe -NoProfile -Command "Expand-Archive -Path '.cache\\godot\\templates.tpz' -DestinationPath '$roaming_w' -Force"
           mv "$roaming/Godot/export_templates/templates" "$roaming/Godot/export_templates/${GODOT_VERSION/-stable/.stable}"
           GODOT=$(ls .cache/godot/*.exe | head -1)
           export GODOT_BIN
