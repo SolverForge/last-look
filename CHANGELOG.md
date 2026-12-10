@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file. See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.1.6](https://github.com/SolverForge/last-look/compare/v0.1.2...v0.1.6) (2026-12-10)
+
+
+### Features
+
+* **windows:** first-class Windows build - icon, MSI installer, wine-proven ([03cc837](https://github.com/SolverForge/last-look/commit/03cc837f896b82fbff8cd8055213728edf518b86))
+
+
+### Bug Fixes
+
+* **release:** create the windows export dir; templates live in APPDATA ([01e7105](https://github.com/SolverForge/last-look/commit/01e710565422c8af9e6600b4a9016da33458a4a7))
+* **windows:** windows-style export path on the runner; MSI moves to its own target ([2367791](https://github.com/SolverForge/last-look/commit/236779134b14031f64f94f3dda55bbe29820cc01))
+
+
 ## [0.1.5](https://github.com/SolverForge/last-look/compare/v0.1.2...v0.1.5) (2026-12-10)
 
 
