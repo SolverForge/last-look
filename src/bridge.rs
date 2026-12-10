@@ -150,10 +150,17 @@ impl NightWatch {
         PackedInt32Array::from([hard as i32, soft as i32].as_slice())
     }
 
-    /// The looped soundtrack: interleaved 16-bit little-endian stereo PCM.
+    /// How many looped scores the game ships.
     #[func]
-    fn song_pcm(&self) -> PackedByteArray {
-        PackedByteArray::from(song::pcm().as_slice())
+    fn song_tracks(&self) -> i32 {
+        song::tracks() as i32
+    }
+
+    /// Track `which` of the looped soundtrack: interleaved 16-bit little-endian
+    /// stereo PCM. Track 0 plays at rest, track 1 during the heist.
+    #[func]
+    fn song_pcm(&self, which: i32) -> PackedByteArray {
+        PackedByteArray::from(song::pcm(which.max(0) as usize).as_slice())
     }
 
     /// Sample rate of `song_pcm`.

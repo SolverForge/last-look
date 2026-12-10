@@ -1,78 +1,132 @@
-//! After hours in the Glass Wing. D minor at 66 BPM, in the demoscene's way:
-//! a score rendered once into a stereo buffer, written as absolute score
-//! positions on paper, and looped for as long as the museum stays dark.
-//! A wire harp walks the outer ring, a felt piano steps the D-minor triad,
-//! a bow holds the long note under the Vault, glass bells mark the beat
-//! where a guard changes post.
+//! After hours in the Glass Wing, in the demoscene's way: two scores rendered
+//! once into stereo buffers, written as absolute score positions on paper, and
+//! looped for as long as the museum stays dark.
+//!
+//! Track 0 - "Night in the Glass Wing": D minor at 84 BPM, a slow chord ring
+//! (Dm7 - Fmaj7 - C - Bbmaj7) under a breathy vox lead, a cascading harp
+//! ostinato, deep sub roots and glass bells. The title and every ending.
+//!
+//! Track 1 - "Vault Run": D minor at 132 BPM. The heist. A chip arp drives
+//! the Dm - Bb - F - C ring, kick and snare cut the bar in halves, noise
+//! hats tick the offbeats, and a pulse lead answers every phrase.
 
 use std::f32::consts::TAU;
 
 pub const SAMPLE_RATE: u32 = 44100;
 const SR: f32 = SAMPLE_RATE as f32;
-pub const BPM: f32 = 66.0;
-const BEAT: f32 = 60.0 / BPM;
-/// 48 beats, then the loop wraps seamlessly back into beat zero.
-const LENGTH_BEATS: f32 = 48.0;
 
-fn frame_at(beat: f32) -> usize {
-    (beat as f64 * 60.0 * SAMPLE_RATE as f64 / BPM as f64).round() as usize
+pub fn tracks() -> usize {
+    2
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 enum Voice {
     Felt,
     Wire,
-    Bow,
     Glass,
     Bass,
+    /// Chip lead: band-limited square, odd harmonics only.
+    Chip,
+    /// Pulse arp: brighter square one register down.
+    Pulse,
+    /// Vox: two detuned sines beating, a slow vibrato through the tail.
+    Vox,
 }
 use Voice::*;
 
+/// A deterministic noise source: PCG-style stepping, reproducible everywhere.
+struct Noise(u64);
+
+impl Noise {
+    fn next(&mut self) -> f32 {
+        self.0 = self
+            .0
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        ((self.0 >> 33) as i32 as f32 / (1 << 30) as f32) - 1.0
+    }
+}
+
 /// Score paper: a stereo buffer, written at absolute frame positions so no
 /// accumulated rounding ever drifts against the loop.
-struct Paper(Vec<[f32; 2]>);
+struct Paper {
+    buf: Vec<[f32; 2]>,
+    bpm: f32,
+}
 
 impl Paper {
-    /// One note: key is a MIDI number, gate and level in 0..1, pan in -1..1.
+    fn new(beats: f32, bpm: f32) -> Self {
+        let beat = 60.0 / bpm;
+        Self {
+            buf: vec![[0.0f32; 2]; (beats * beat * SR).round() as usize],
+            bpm,
+        }
+    }
+
+    fn frame_at(&self, beat: f32) -> usize {
+        (beat as f64 * 60.0 * SAMPLE_RATE as f64 / self.bpm as f64).round() as usize
+    }
+
+    /// One note: key is a MIDI number, gate in beats, level in 0..1, pan -1..1.
     fn note(&mut self, v: Voice, beat: f32, key: u8, gate: f32, (level, pan): (f32, f32)) {
-        let start = frame_at(beat);
+        let seconds = 60.0 / self.bpm;
+        let start = self.frame_at(beat);
+        if start >= self.buf.len() {
+            return;
+        }
         let hz = 440.0 * 2.0f32.powf((key as f32 - 69.0) / 12.0);
         let (attack, release, hold_scale) = match v {
-            Bow => (0.45, 0.85, 1.0),
             Glass => (0.005, 0.55, 0.12),
             Bass => (0.018, 0.30, 0.8),
             Wire => (0.006, 0.42, 0.9),
             Felt => (0.007, 0.48, 0.9),
+            Chip => (0.004, 0.10, 0.75),
+            Pulse => (0.003, 0.07, 0.55),
+            Vox => (0.30, 0.90, 1.0),
         };
-        let hold = gate * BEAT * hold_scale;
+        let hold = gate * seconds * hold_scale;
         let lr = [
             ((1.0 - pan) * 0.5).sqrt() * level,
             ((1.0 + pan) * 0.5).sqrt() * level,
         ];
-        let frames = ((hold + release) * SR) as usize;
-        // Timbre: a softened saw for wire, a struck tone for felt, a slow
-        // bow for the held note. One sine plus one quiet octave reads as a
-        // plucked string at this length.
+        let frames = ((hold + release) * SR).min((self.buf.len() - start) as f32) as usize;
+        // Band-limited partial stacks: softened saws for strings, odd
+        // harmonics for the chip pulses, inharmonic shimmer for glass.
         let partials: &[(f32, f32)] = match v {
             Wire => &[(1.0, 1.0), (2.0, 0.42), (3.0, 0.18), (4.0, 0.09)],
             Felt => &[(1.0, 1.0), (2.0, 0.3), (4.0, 0.1)],
-            Bow => &[(1.0, 1.0), (2.0, 0.24), (3.0, 0.1)],
             Glass => &[(2.0, 1.0), (5.03, 0.35), (7.02, 0.14)],
             Bass => &[(1.0, 1.0), (2.0, 0.35)],
+            Chip => &[
+                (1.0, 1.0),
+                (3.0, 0.33),
+                (5.0, 0.2),
+                (7.0, 0.14),
+                (9.0, 0.08),
+            ],
+            Pulse => &[(1.0, 1.0), (3.0, 0.4), (5.0, 0.22), (7.0, 0.15)],
+            Vox => &[(1.0, 1.0), (2.0, 0.18), (3.0, 0.06)],
         };
-        for (i, frame) in self.0.iter_mut().skip(start).take(frames).enumerate() {
+        for (i, frame) in self.buf[start..start + frames].iter_mut().enumerate() {
             let t = i as f32 / SR;
             let a = (t / attack).min(1.0);
+            // The vox breathes: one slow vibrato through every partial.
+            let vibrato = if v == Vox {
+                1.0 + 0.006 * (TAU * 4.6 * t).sin()
+            } else {
+                1.0
+            };
             let r = (1.0 - (t - hold).max(0.0) / release).max(0.0);
             // Wire and glass decay while they ring; the bow holds its level.
             let decay = match v {
                 Wire | Glass => (1.0 - t / (hold + release)).max(0.0).powf(0.7),
+                Chip | Pulse => (1.0 - t / (hold + release)).max(0.0).powf(0.4),
                 _ => 1.0,
             };
             let env = a * r * decay;
             let sample: f32 = partials
                 .iter()
-                .map(|(m, l)| l * (TAU * hz * m * t).sin())
+                .map(|(m, l)| l * (TAU * hz * m * t * vibrato).sin())
                 .sum();
             let s = sample * env * 0.28;
             frame[0] += s * lr[0];
@@ -86,85 +140,283 @@ impl Paper {
             self.note(v, beat + off, *key, *gate, (level, pan));
         }
     }
-}
 
-/// The D-minor step the felt piano walks: D3 F3 A3, answered one floor up.
-const TRIAD: [u8; 3] = [50, 53, 57];
-
-fn arrange(m: &mut Paper) {
-    // Wire harp: the outer ring, two bars per wall, never resting.
-    let walk: [(f32, u8, f32); 16] = [
-        (0.0, 62, 0.9),
-        (1.0, 65, 0.9),
-        (2.0, 69, 0.9),
-        (3.0, 67, 0.9),
-        (4.0, 65, 0.9),
-        (6.0, 62, 0.9),
-        (7.0, 65, 0.9),
-        (8.0, 69, 0.9),
-        (9.0, 72, 0.9),
-        (10.0, 69, 0.9),
-        (12.0, 67, 0.9),
-        (13.0, 65, 0.9),
-        (14.0, 62, 0.9),
-        (15.0, 60, 0.9),
-        (16.0, 62, 0.9),
-        (17.0, 65, 0.9),
-    ];
-    for round in 0..3 {
-        let base = round as f32 * 16.0;
-        m.line(base, Wire, &walk, 0.070, -0.25);
-        m.line(base + 8.0, Wire, &walk[8..], 0.070, 0.25);
-    }
-    // Felt piano: the triad steps, a breath behind the harp.
-    for bar in 0..12 {
-        let base = bar as f32 * 4.0;
-        let k = TRIAD[bar % 3];
-        m.line(
-            base,
-            Felt,
-            &[(0.0, k, 0.5), (2.0, k + 7, 0.5), (3.0, k + 12, 0.4)],
-            0.075,
-            if bar % 2 == 0 { -0.15 } else { 0.15 },
-        );
-    }
-    // Bow: the long note under the Vault. Starts low, answers an octave up
-    // at the halfway mark, when the watch changes post.
-    m.note(Bow, 0.0, 38, 15.0, (0.060, 0.0));
-    m.note(Bow, 24.0, 50, 15.0, (0.060, 0.0));
-    // Bass: one step per eight beats, felt through the floor.
-    m.note(Bass, 0.0, 26, 7.0, (0.075, 0.0));
-    m.note(Bass, 8.0, 31, 7.0, (0.075, 0.0));
-    m.note(Bass, 16.0, 33, 7.0, (0.075, 0.0));
-    m.note(Bass, 24.0, 26, 7.0, (0.075, 0.0));
-    m.note(Bass, 32.0, 29, 7.0, (0.075, 0.0));
-    m.note(Bass, 40.0, 26, 7.0, (0.075, 0.0));
-    // Glass bells: the post changes. Beat three of every eight.
-    for bar in 0..6 {
-        m.note(Glass, bar as f32 * 8.0 + 3.0, 74, 0.0, (0.050, 0.3));
-        m.note(Glass, bar as f32 * 8.0 + 7.0, 69, 0.0, (0.044, -0.3));
-    }
-}
-
-/// The looped stereo score as interleaved 16-bit little-endian PCM.
-pub fn pcm() -> Vec<u8> {
-    let mut m = Paper(vec![
-        [0.0f32; 2];
-        (LENGTH_BEATS * BEAT * SR).round() as usize
-    ]);
-    arrange(&mut m);
-    // The last beat rings into the first: add the wrap-around tail of notes
-    // that started near the end onto the head so the loop has no seam.
-    for frame in m.0.iter_mut() {
-        for c in frame {
-            *c = c.clamp(-1.0, 1.0);
+    /// A kick drum: a sine that drops two octaves and lands.
+    fn kick(&mut self, beat: f32, level: f32) {
+        let start = self.frame_at(beat);
+        if start >= self.buf.len() {
+            return;
+        }
+        let frames = ((0.26 * SR) as usize).min(self.buf.len() - start);
+        for (i, frame) in self.buf[start..start + frames].iter_mut().enumerate() {
+            let t = i as f32 / SR;
+            let hz = 48.0 + 112.0 * (-t * 24.0).exp();
+            let env = (-t * 13.0).exp();
+            let s = (TAU * hz * t).sin() * env * level;
+            frame[0] += s;
+            frame[1] += s;
         }
     }
-    let mut out = Vec::with_capacity(m.0.len() * 4);
-    for frame in &m.0 {
+
+    /// A noise hit shaped by a decay, optional body tone (the snare).
+    fn hit(&mut self, beat: f32, seconds: f32, level: f32, pan: f32, seed: u64, body: f32) {
+        let start = self.frame_at(beat);
+        if start >= self.buf.len() {
+            return;
+        }
+        let frames = ((seconds * SR) as usize).min(self.buf.len() - start);
+        let mut rng = Noise(seed);
+        let lr = [
+            ((1.0 - pan) * 0.5).sqrt() * level,
+            ((1.0 + pan) * 0.5).sqrt() * level,
+        ];
+        for (i, frame) in self.buf[start..start + frames].iter_mut().enumerate() {
+            let t = i as f32 / SR;
+            let env = (-t * (2.6 / seconds)).exp();
+            let mut s = rng.next() * env;
+            if body > 0.0 {
+                s += 0.5 * body * (TAU * 185.0 * t).sin() * (-t * 24.0).exp();
+            }
+            let s = s * 0.5;
+            frame[0] += s * lr[0];
+            frame[1] += s * lr[1];
+        }
+    }
+
+    /// Ping-pong delay over the whole mix, reading across the loop seam so
+    /// the echo of the last note is already playing at beat zero.
+    fn pingpong(&mut self, time: f32, feedback: f32, cross: f32) {
+        let d = (time * SR).round() as usize;
+        let n = self.buf.len();
+        let mut echo = vec![[0.0f32; 2]; n];
+        for (i, e) in echo.iter_mut().enumerate() {
+            let a = self.buf[(i + n - d) % n];
+            let b = self.buf[(i + n - 2 * d) % n];
+            e[0] = a[1] * cross + b[0];
+            e[1] = a[0] * cross + b[1];
+        }
+        for (frame, e) in self.buf.iter_mut().zip(echo) {
+            frame[0] += e[0] * feedback;
+            frame[1] += e[1] * feedback;
+        }
+    }
+}
+
+/// The chord ring of the night, four beats a bar, eight bars a chord:
+/// Dm7, Fmaj7, C, Bbmaj7 - the title never touches the heist's progression.
+const RING: [(u8, [u8; 4]); 4] = [
+    (26, [50, 53, 57, 60]), // D2   D3 F3 A3 C4
+    (29, [53, 57, 60, 64]), // F2   F3 A3 C4 E4
+    (24, [48, 52, 55, 62]), // C2   C3 E3 G3 D4
+    (34, [46, 50, 53, 60]), // Bb1  Bb2 D3 F3 C4
+];
+
+/// Track 0: the title, 48 beats at 84 BPM.
+fn marble() -> Vec<u8> {
+    let mut m = Paper::new(48.0, 84.0);
+    // Sub roots, one per chord, felt through the floor.
+    for half in 0..6 {
+        let (root, chord) = RING[half % 4];
+        let base = half as f32 * 8.0;
+        m.note(Bass, base, root, 7.5, (0.20, 0.0));
+        // Electric stabs: the seventh chord, off the beat, quiet and wide.
+        for (k, key) in chord.iter().enumerate() {
+            m.note(
+                Felt,
+                base + 0.5,
+                *key,
+                1.6,
+                (0.055, if k % 2 == 0 { -0.3 } else { 0.3 }),
+            );
+            m.note(Felt, base + 4.5, *key, 1.2, (0.036, 0.0));
+        }
+        // Harp cascade: the chord spins upward in sixteenths, two turns.
+        let cascade: Vec<(f32, u8, f32)> = (0..16)
+            .map(|s| {
+                let order = [0usize, 1, 2, 3, 2, 1][s % 6];
+                let oct = 12 * (s % 3 / 2) as u8;
+                (s as f32 * 0.25, chord[order] + 12 + oct, 0.30)
+            })
+            .collect();
+        m.line(
+            base,
+            Wire,
+            &cascade,
+            0.048,
+            if half % 2 == 0 { -0.2 } else { 0.2 },
+        );
+        // Glass bells answer the second half of every chord.
+        m.note(Glass, base + 6.0, chord[3] + 24, 0.0, (0.040, 0.35));
+    }
+    // The vox lead: two phrases, an octave of night between them.
+    let phrases: [&[(f32, u8, f32)]; 2] = [
+        &[
+            (0.0, 69, 5.5), // A4 under Dm7
+            (8.0, 72, 3.5), // C5
+            (12.0, 69, 3.0),
+            (16.0, 67, 5.5), // G4 over C
+            (24.0, 65, 7.0), // F4 over Bb
+            (32.0, 69, 5.5),
+            (40.0, 72, 6.5), // C5 home over Dm7
+            (46.0, 74, 1.8), // D5, the look back
+        ],
+        &[
+            (0.0, 77, 5.5), // F5, the octave up
+            (8.0, 76, 3.0),
+            (12.0, 72, 3.5),
+            (16.0, 74, 5.5),
+            (24.0, 70, 7.0), // Bb4
+            (32.0, 72, 5.0),
+            (38.0, 69, 2.0),
+            (40.0, 69, 7.5), // A4, unresolved, into the loop
+        ],
+    ];
+    for phrase in phrases {
+        m.line(0.0, Vox, phrase, 0.105, 0.1);
+    }
+    // A shimmer of dust once per loop, right before the seam.
+    m.hit(46.0, 3.5, 0.018, 0.0, 0x5EED, 0.0);
+    m.pingpong(0.55, 0.32, 0.6);
+    bake(&mut m)
+}
+
+/// Track 1: the heist, 32 beats at 132 BPM.
+fn vault_run() -> Vec<u8> {
+    let mut m = Paper::new(32.0, 132.0);
+    // The chord ring: Dm, Bb, F, C - eight beats each.
+    let ring: [(f32, u8, u8); 4] = [(0.0, 38, 62), (8.0, 34, 58), (16.0, 41, 65), (24.0, 36, 60)];
+    for (base, root, _) in ring {
+        // Kick on every beat, snare cutting beats two and four of each bar.
+        for b in 0..8 {
+            m.kick(base + b as f32, 0.26);
+            if b % 4 == 1 || b % 4 == 3 {
+                m.hit(base + b as f32, 0.16, 0.16, 0.0, 0xC0FFEE + b as u64, 0.5);
+            }
+        }
+        // Noise hats on the offbeats, panning with the arp.
+        for h in 0..16 {
+            m.hit(
+                base + h as f32 * 0.5 + 0.5,
+                0.045,
+                0.075,
+                if h % 2 == 0 { -0.35 } else { 0.35 },
+                0xBEEF + h as u64,
+                0.0,
+            );
+        }
+        // Pulse arp: root, octave, fifth, octave - sixteenths, forever.
+        let arp: Vec<(f32, u8, f32)> = (0..32)
+            .map(|s| {
+                let step = [0u8, 12, 7, 12][s % 4];
+                (s as f32 * 0.25, root + 12 + step, 0.24)
+            })
+            .collect();
+        m.line(base, Pulse, &arp, 0.115, 0.0);
+    }
+    // The chip lead answers every phrase.
+    let phrases: [&[(f32, u8, f32)]; 4] = [
+        &[
+            (0.0, 74, 0.4),
+            (0.5, 77, 0.4),
+            (1.0, 81, 0.4),
+            (1.5, 79, 0.4),
+            (2.0, 77, 0.6),
+            (3.0, 74, 0.4),
+            (4.0, 76, 0.4),
+            (4.5, 77, 0.4),
+            (5.0, 79, 0.6),
+            (6.0, 77, 0.4),
+            (7.0, 74, 0.6),
+        ],
+        &[
+            (8.0, 70, 0.4),
+            (8.5, 74, 0.4),
+            (9.0, 77, 0.4),
+            (9.5, 74, 0.4),
+            (10.0, 70, 0.6),
+            (11.0, 74, 0.4),
+            (12.0, 77, 0.4),
+            (12.5, 79, 0.4),
+            (13.0, 81, 0.6),
+            (14.0, 79, 0.4),
+            (15.0, 77, 0.6),
+        ],
+        &[
+            (16.0, 69, 0.4),
+            (16.5, 72, 0.4),
+            (17.0, 77, 0.4),
+            (17.5, 76, 0.4),
+            (18.0, 72, 0.6),
+            (19.0, 69, 0.4),
+            (20.0, 76, 0.4),
+            (20.5, 77, 0.4),
+            (21.0, 79, 0.6),
+            (22.0, 77, 0.4),
+            (23.0, 76, 0.6),
+        ],
+        &[
+            (24.0, 72, 0.4),
+            (24.5, 76, 0.4),
+            (25.0, 79, 0.4),
+            (25.5, 76, 0.4),
+            (26.0, 72, 0.6),
+            (27.0, 76, 0.4),
+            (28.0, 74, 0.4),
+            (28.5, 77, 0.4),
+            (29.0, 81, 0.4),
+            (30.0, 84, 0.8),
+            (31.0, 81, 0.6),
+        ],
+    ];
+    for phrase in phrases {
+        m.line(0.0, Chip, phrase, 0.130, 0.12);
+    }
+    // Bass: the felt floor under the ring, one note per chord.
+    for (base, root, _) in ring {
+        m.note(Bass, base, root, 7.5, (0.20, 0.0));
+        m.note(Bass, base + 4.0, root + 7, 3.5, (0.14, 0.0));
+    }
+    m.pingpong(0.34, 0.26, 0.5);
+    bake(&mut m)
+}
+
+/// Clamp to full scale and write interleaved 16-bit little-endian PCM.
+fn bake(m: &mut Paper) -> Vec<u8> {
+    let mut out = Vec::with_capacity(m.buf.len() * 4);
+    for frame in &m.buf {
         for c in frame {
-            out.extend_from_slice(&((*c * 32767.0) as i16).to_le_bytes());
+            out.extend_from_slice(&((c.clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes());
         }
     }
     out
+}
+
+/// The looped stereo score of track `which` as interleaved 16-bit PCM.
+pub fn pcm(which: usize) -> Vec<u8> {
+    match which {
+        0 => marble(),
+        _ => vault_run(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn both_tracks_render_and_loop() {
+        for t in 0..tracks() {
+            let data = pcm(t);
+            assert!(!data.is_empty(), "track {t} rendered no audio");
+            assert_eq!(data.len() % 4, 0, "track {t} is not whole frames");
+            // A silent loop is a bug: the score must actually sound.
+            let loud = data
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .take(4096)
+                .any(|c| i16::from_le_bytes(*c).abs() > 200);
+            assert!(loud, "track {t} starts silent");
+        }
+    }
 }
