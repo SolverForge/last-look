@@ -12,6 +12,7 @@ Every 3 seconds SolverForge re-plans all three guards at once, choosing the plan
 
 - **Rooms go stale.** Entering a room pays its weight times the beats since anyone was last seen there: the Vault 14, the Emerald room 11, the main hall and rotunda 2 each. The guards always weigh the room that has waited the longest.
 - **A coin is worth 60, 40, then 20** on three beats. Whoever can reach it cheapest walks for it; guards more than two hops away, or out of earshot, never consider it at all.
+- **A found coin is evidence.** The guard who reaches it bags it and radios it in: that room draws extra watch for the rest of the run and every later coin pays half, because the watch no longer buys a sound on faith. Luring the guards out of the room you are robbing closes the door behind you.
 - **Walking costs a point a hop**, and two guards never share a stop.
 
 Two guards start pinned to the jewel rooms, and the rooms they leave go stale fast - so the solver is always weighing a door against a noise.

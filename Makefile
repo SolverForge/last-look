@@ -29,7 +29,7 @@ GODOT_BIN     ?= $(shell command -v godot || command -v godot4 || echo "$(CACHE)
 
 # ============== Phony Targets ==============
 .PHONY: help banner build fmt fmt-check clippy test godot-editor godot-templates \
-        game package ci-local release-dry release clean
+        game package run install uninstall ci-local release-dry release clean
 
 .DEFAULT_GOAL := help
 
@@ -44,6 +44,9 @@ help: banner
 	@printf "  $(GREEN)%-16s$(RESET) %s\n" "godot-templates" "also install the export templates"
 	@printf "  $(GREEN)%-16s$(RESET) %s\n" "game" "import the project and run the engine checks"
 	@printf "  $(GREEN)%-16s$(RESET) %s\n" "package" "export the Linux build into dist/"
+	@printf "  $(GREEN)%-16s$(RESET) %s\n" "run" "launch the packaged game (packages it first if missing)"
+	@printf "  $(GREEN)%-16s$(RESET) %s\n" "install" "install the game to $(PREFIX)/share/last-look + bin link"
+	@printf "  $(GREEN)%-16s$(RESET) %s\n" "uninstall" "remove the installed game"
 	@printf "  $(GREEN)%-16s$(RESET) %s\n" "ci-local" "fmt-check, clippy, test, game"
 	@printf "  $(GREEN)%-16s$(RESET) %s\n" "release-dry" "preview the next release"
 	@printf "  $(GREEN)%-16s$(RESET) %s\n" "release" "gate, cut the release with csemver, gate the release commit"
@@ -102,6 +105,28 @@ game: build
 # ============== Packaging ==============
 package: build godot-templates
 	@GODOT_BIN="$(GODOT_BIN)" ./tools/package
+
+# ============== Play & install ==============
+PREFIX ?= $(HOME)/.local
+
+run: banner
+	@if [ ! -x dist/last-look/LastLook ]; then \
+		printf "$(CYAN)$(ARROW) $(BOLD)No packaged build yet...$(RESET)\n"; \
+		$(MAKE) --no-print-directory package NO_BANNER=1; \
+	fi
+	@printf "$(CYAN)$(ARROW) $(BOLD)Launching Last Look v$(VERSION)...$(RESET)\n"
+	@./dist/last-look/LastLook
+
+install: package
+	@printf "$(CYAN)$(ARROW) $(BOLD)Installing to $(PREFIX)/share/last-look...$(RESET)\n"
+	@rm -rf $(PREFIX)/share/last-look && mkdir -p $(PREFIX)/share/last-look $(PREFIX)/bin
+	@cp -r dist/last-look/. $(PREFIX)/share/last-look/
+	@ln -sf $(PREFIX)/share/last-look/LastLook $(PREFIX)/bin/last-look
+	@printf "$(GREEN)$(CHECK) installed: $(PREFIX)/bin/last-look v$(VERSION)$(RESET)\n"
+
+uninstall:
+	@rm -rf $(PREFIX)/share/last-look $(PREFIX)/bin/last-look
+	@printf "$(GREEN)$(CHECK) removed$(RESET)\n"
 
 # ============== Release train ==============
 ci-local: fmt-check clippy test game
