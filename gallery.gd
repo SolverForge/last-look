@@ -81,11 +81,11 @@ var clock_running := true
 var taken := [false, false]
 const PERIPHERAL := 100.0
 const DIFFICULTIES := [
-	{"name": "Venture Funded", "coins": 10, "face": "relief",
+	{"name": "Venture Funded", "coins": 10, "face": "humor",
 	"lines": ["Ten coins. Burn rate is a rumor.", "Every guard gets an answer."]},
-	{"name": "Seed Round", "coins": 7, "face": "scrutiny",
+	{"name": "Seed Round", "coins": 7, "face": "defiance",
 	"lines": ["Seven coins. Runway is real now.", "Every throw has to show traction."]},
-	{"name": "Bootstrapped", "coins": 5, "face": "resolve",
+	{"name": "Bootstrapped", "coins": 5, "face": "scrutiny",
 	"lines": ["Five coins. Profitable by midnight.", "The watch is fully staffed; your margins are not."]},
 ]
 var level := 1 # Seed Round, unless you pick otherwise on the title
@@ -771,6 +771,7 @@ func _physics_process(dt: float) -> void:
 
 # ---------------------------------------------------------------- drawing
 const THIEF := preload("res://assets/cordelia/overhead.png")
+const THIEF_WALK := preload("res://assets/cordelia/overhead-walk.png")
 const FLOOR_ART := preload("res://assets/glass-wing.svg")
 const INK := Color("0b141b")
 const PAPER := Color("eee8da")
@@ -954,14 +955,22 @@ func draw_guards() -> void:
 			draw_arc(g,19+(0.8-glance[i])*5,az-0.44,az+0.44,12,Color(GOLD,glance[i]),2,true)
 
 
+func walk_frame() -> Texture2D:
+	# Stride and gather, two painted frames, driven by the gait phase.
+	return THIEF_WALK if moving and fmod(gait, TAU) < PI else THIEF
+
 func draw_cordelia() -> void:
 	if status == "title":
 		return
-	draw_set_transform(p, facing, Vector2.ONE)
-	var stride := sin(gait) * 4.0 if moving else 0.0
-	draw_line(Vector2(-9 + stride, -5), Vector2(1 + stride, -5), INK, 5, true)
-	draw_line(Vector2(-9 - stride, 5), Vector2(1 - stride, 5), INK, 5, true)
-	draw_texture_rect(THIEF, Rect2(-25, -25, 50, 50), false,Color(0.78,0.93,1,0.78) if stealth else Color.WHITE)
+	# Her shadow rides the floor so the bob reads as height, not drift.
+	draw_set_transform(p + Vector2(2, 4), facing, Vector2(1.0, 0.55))
+	draw_texture_rect(THIEF, Rect2(-22, -22, 44, 44), false, Color(0, 0, 0, 0.4))
+	draw_set_transform(Vector2.ZERO)
+	var frame: Texture2D = walk_frame()
+	var bob := absf(sin(gait)) * 2.5 if moving else 0.0
+	var lean := sin(gait) * 0.07 if moving else 0.0
+	draw_set_transform(p - Vector2(0, bob), facing + lean, Vector2.ONE)
+	draw_texture_rect(frame, Rect2(-25, -25, 50, 50), false,Color(0.78,0.93,1,0.78) if stealth else Color.WHITE)
 	draw_set_transform(Vector2.ZERO)
 	if veil_flash > 0:
 		draw_arc(p,18+(0.45-veil_flash)*50,0,TAU,48,Color(OK_GREEN if stealth else GOLD,veil_flash*2),1.8,true)

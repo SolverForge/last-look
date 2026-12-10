@@ -11,10 +11,21 @@ func run() -> void:
 	await a_coin_only_b_hears_empties_the_emerald()
 	await the_vault_opens_only_when_a_is_pulled()
 	await selector_routes_the_purse()
+	walk_frame_toggles()
 	g.queue_free()
 	await process_frame
 	quit(1 if failed else 0)
 
+
+func walk_frame_toggles() -> void:
+	# The two painted frames alternate with the gait while she moves.
+	g.moving = true
+	g.gait = 0.0
+	check(g.walk_frame() == g.THIEF_WALK,"mid-stride shows the stride frame")
+	g.gait = 4.0
+	check(g.walk_frame() == g.THIEF,"off-stride shows the standing frame")
+	g.moving = false
+	check(g.walk_frame() == g.THIEF,"standing always shows the standing frame")
 
 func selector_routes_the_purse() -> void:
 	# The difficulty selector routes: title -> difficulty -> picked purse -> play.
