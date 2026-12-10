@@ -47,3 +47,46 @@ jobs:
           files: |
             dist/last-look-linux-x86_64.tar.gz
             dist/SHA256SUMS
+
+  package-windows:
+    needs: [rust, game]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+      - name: Build the GDExtension (msvc)
+        run: cargo build --release --locked --target x86_64-pc-windows-msvc
+      - name: Download Godot and the export templates
+        shell: bash
+        run: |
+          GODOT_VERSION=4.7.1-stable
+          mkdir -p .cache/godot
+          curl -fsSL -o .cache/godot/godot.zip "https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_win64.exe.zip"
+          unzip -q -o .cache/godot/godot.zip -d .cache/godot
+          curl -fsSL -o .cache/godot/templates.tpz "https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_export_templates.tpz"
+          mkdir -p "$LOCALAPPDATA/Godot/export_templates"
+          unzip -q -o .cache/godot/templates.tpz -d "$LOCALAPPDATA/Godot/export_templates"
+          mv "$LOCALAPPDATA/Godot/export_templates/templates" "$LOCALAPPDATA/Godot/export_templates/${GODOT_VERSION/-stable/.stable}"
+      - name: Export the Windows build
+        shell: bash
+        run: |
+          GODOT=$(ls .cache/godot/*.exe | head -1)
+          "$GODOT" --headless --editor --quit --path .
+          "$GODOT" --headless --path . --export-release Windows "$PWD/dist/last-look-win/LastLook.exe"
+          cp "target/x86_64-pc-windows-msvc/release/last_look.dll" dist/last-look-win/last_look.dll
+      - name: Compile the MSI installer
+        shell: bash
+        run: |
+          dotnet tool install --global wix --version 5.0.2
+          wix build packaging/msi/LastLook.wxs -o dist/LastLook-setup.msi
+      - name: Attach the installer to the release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "Last Look ${{ github.ref_name }}"
+          files: |
+            dist/last-look-win/LastLook.exe
+            dist/last-look-win/last_look.dll
+            dist/LastLook-setup.msi

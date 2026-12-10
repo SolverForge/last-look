@@ -19,7 +19,7 @@ Two guards start pinned to the jewel rooms, and the rooms they leave go stale fa
 
 ## Play
 
-Run `./play` with Godot 4.7 and Rust installed, or launch `LastLook` from the extracted Linux package. The default window is 1920×1080.
+Run `./play` with Godot 4.7 and Rust installed, or launch `LastLook` from the extracted Linux package (`make install` puts it on your PATH). Windows: run the MSI installer from the release page — it installs the game with a Start Menu shortcut and its own icon. The default window is 1920×1080.
 
 **Practice** puts Cordelia beside the west gallery with ten coins. Press Shift to sneak, then click the suggested landing spot or choose your own. The doorway cue watches the guards themselves: wait until the guard moves and the cones clear, cross with WASD, hold E at the emerald, then return to the street. **Start heist** drops the cues and starts you already sneaking.
 

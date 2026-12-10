@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Last Look MSI: built with wixl (msitools). Version is bumped by csemver
+     through the csemver.toml surface entry. -->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*"
+           Name="Last Look"
+           Language="1033"
+           Version="0.1.2"
+           Manufacturer="SolverForge"
+           UpgradeCode="82840102-674A-4E5C-B644-8C6B35F31C37">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <Icon Id="LastLookIcon" SourceFile="assets/icon.ico" />
+    <Property Id="ARPPRODUCTICON" Value="LastLookIcon" />
+    <Property Id="ARPNOREPAIR" Value="1" />
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLFOLDER" Name="Last Look">
+          <Component Id="GameExe">
+            <File Id="LastLookExe" Name="LastLook.exe" Source="dist/last-look-win/LastLook.exe" KeyPath="yes" />
+            <RegistryValue Root="HKLM" Key="Software\SolverForge\Last Look" Name="Path" Type="string" Value="[INSTALLFOLDER]LastLook.exe" />
+            <Shortcut Id="StartMenuShortcut" Directory="LastLookMenu" Name="Last Look"
+                      Description="A museum heist against a solver-planned watch"
+                      Icon="LastLookIcon" WorkingDirectory="INSTALLFOLDER" Advertise="no" />
+          </Component>
+          <Component Id="GameDll">
+            <File Id="LastLookDll" Name="last_look.dll" Source="bin/last_look.dll" KeyPath="yes" />
+          </Component>
+          <Component Id="GamePck">
+            <File Id="LastLookPck" Name="LastLook.pck" Source="dist/last-look-win/LastLook.pck" KeyPath="yes" />
+          </Component>
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder">
+        <Directory Id="LastLookMenu" Name="Last Look" />
+      </Directory>
+      <Directory Id="DesktopFolder" />
+    </Directory>
+
+    <Feature Id="Main" Title="Last Look" Level="1">
+      <ComponentRef Id="GameExe" />
+      <ComponentRef Id="GameDll" />
+      <ComponentRef Id="GamePck" />
+    </Feature>
+  </Product>
+</Wix>

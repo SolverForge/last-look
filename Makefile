@@ -43,7 +43,7 @@ help: banner
 	@printf "  $(GREEN)%-16s$(RESET) %s\n" "godot-editor" "download Godot $(GODOT_VERSION) into $(CACHE)/"
 	@printf "  $(GREEN)%-16s$(RESET) %s\n" "godot-templates" "also install the export templates"
 	@printf "  $(GREEN)%-16s$(RESET) %s\n" "game" "import the project and run the engine checks"
-	@printf "  $(GREEN)%-16s$(RESET) %s\n" "package" "export the Linux build into dist/"
+	@printf "  $(GREEN)%-16s$(RESET) %s\n" "package" "export the Linux and Windows builds into dist/"
 	@printf "  $(GREEN)%-16s$(RESET) %s\n" "run" "launch the packaged game (packages it first if missing)"
 	@printf "  $(GREEN)%-16s$(RESET) %s\n" "install" "install the game to $(PREFIX)/share/last-look + bin link"
 	@printf "  $(GREEN)%-16s$(RESET) %s\n" "uninstall" "remove the installed game"
