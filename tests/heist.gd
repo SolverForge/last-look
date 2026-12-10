@@ -21,9 +21,13 @@ func walk_frame_toggles() -> void:
 	# The two painted frames alternate with the gait while she moves.
 	g.moving = true
 	g.gait = 0.0
-	check(g.walk_frame() == g.THIEF_WALK,"mid-stride shows the stride frame")
+	check(g.walk_frame() == g.THIEF,"the gather phase shows the standing frame")
+	g.gait = 2.0
+	check(g.walk_frame() == g.THIEF_WALK,"the first stride shows the right-diagonal frame")
 	g.gait = 4.0
-	check(g.walk_frame() == g.THIEF,"off-stride shows the standing frame")
+	check(g.walk_frame() == g.THIEF,"the second gather shows the standing frame")
+	g.gait = 6.0
+	check(g.walk_frame() == g.THIEF_WALK2,"the second stride shows the left-diagonal frame")
 	g.moving = false
 	check(g.walk_frame() == g.THIEF,"standing always shows the standing frame")
 

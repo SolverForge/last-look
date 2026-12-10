@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://b5nr5lbdyh6pe"
-path="res://.godot/imported/cordelia-defiance.png-f985fe43e10abacdfc88826d569252ae.ctex"
+uid="uid://b63df1j2vquxh"
+path="res://.godot/imported/cordelia-awe.png-764ccfd0fd5c7604075ad973cc3a3caf.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/cordelia/cordelia-defiance.png"
-dest_files=["res://.godot/imported/cordelia-defiance.png-f985fe43e10abacdfc88826d569252ae.ctex"]
+source_file="res://assets/cordelia/cordelia-awe.png"
+dest_files=["res://.godot/imported/cordelia-awe.png-764ccfd0fd5c7604075ad973cc3a3caf.ctex"]
 
 [params]
 

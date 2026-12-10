@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://crwnr46syqhng"
-path="res://.godot/imported/cordelia-concern.png-ffe3662cad69500931c5b4807548ec93.ctex"
+uid="uid://jnuvo6a1mpkp"
+path="res://.godot/imported/overhead-walk2.png-422df158709601d55017d07372055781.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/cordelia/cordelia-concern.png"
-dest_files=["res://.godot/imported/cordelia-concern.png-ffe3662cad69500931c5b4807548ec93.ctex"]
+source_file="res://assets/cordelia/overhead-walk2.png"
+dest_files=["res://.godot/imported/overhead-walk2.png-422df158709601d55017d07372055781.ctex"]
 
 [params]
 

@@ -83,9 +83,9 @@ const PERIPHERAL := 100.0
 const DIFFICULTIES := [
 	{"name": "Venture Funded", "coins": 10, "face": "humor",
 	"lines": ["Ten coins. Burn rate is a rumor.", "Every guard gets an answer."]},
-	{"name": "Seed Round", "coins": 7, "face": "defiance",
+	{"name": "Seed Round", "coins": 7, "face": "scrutiny",
 	"lines": ["Seven coins. Runway is real now.", "Every throw has to show traction."]},
-	{"name": "Bootstrapped", "coins": 5, "face": "scrutiny",
+	{"name": "Bootstrapped", "coins": 5, "face": "resolve",
 	"lines": ["Five coins. Profitable by midnight.", "The watch is fully staffed; your margins are not."]},
 ]
 var level := 1 # Seed Round, unless you pick otherwise on the title
@@ -103,9 +103,8 @@ const PORTRAITS := {
 	relief = preload("res://assets/cordelia/cordelia-relief.png"),
 	scrutiny = preload("res://assets/cordelia/cordelia-scrutiny.png"),
 	resolve = preload("res://assets/cordelia/cordelia-resolve.png"),
-	concern = preload("res://assets/cordelia/cordelia-concern.png"),
 	humor = preload("res://assets/cordelia/cordelia-humor.png"),
-	defiance = preload("res://assets/cordelia/cordelia-defiance.png"),
+	awe = preload("res://assets/cordelia/cordelia-awe.png"),
 }
 
 var lift := 0.0
@@ -772,6 +771,7 @@ func _physics_process(dt: float) -> void:
 # ---------------------------------------------------------------- drawing
 const THIEF := preload("res://assets/cordelia/overhead.png")
 const THIEF_WALK := preload("res://assets/cordelia/overhead-walk.png")
+const THIEF_WALK2 := preload("res://assets/cordelia/overhead-walk2.png")
 const FLOOR_ART := preload("res://assets/glass-wing.svg")
 const INK := Color("0b141b")
 const PAPER := Color("eee8da")
@@ -956,8 +956,13 @@ func draw_guards() -> void:
 
 
 func walk_frame() -> Texture2D:
-	# Stride and gather, two painted frames, driven by the gait phase.
-	return THIEF_WALK if moving and fmod(gait, TAU) < PI else THIEF
+	# The run cycle: gather, right-diagonal stride, gather, left-diagonal
+	# stride - the two painted strides alternate around the double-support
+	# gather, driven by the gait phase.
+	if not moving:
+		return THIEF
+	var phase := int(fmod(gait, TAU) / (TAU / 4.0)) % 4
+	return [THIEF, THIEF_WALK, THIEF, THIEF_WALK2][phase]
 
 func draw_cordelia() -> void:
 	if status == "title":
@@ -969,7 +974,9 @@ func draw_cordelia() -> void:
 	var frame: Texture2D = walk_frame()
 	var bob := absf(sin(gait)) * 2.5 if moving else 0.0
 	var lean := sin(gait) * 0.07 if moving else 0.0
-	draw_set_transform(p - Vector2(0, bob), facing + lean, Vector2.ONE)
+	# The stride frames reach: stretch her slightly along her run.
+	var reach := 1.06 if moving and frame != THIEF else 1.0
+	draw_set_transform(p - Vector2(0, bob), facing + lean, Vector2(reach, 1.0))
 	draw_texture_rect(frame, Rect2(-25, -25, 50, 50), false,Color(0.78,0.93,1,0.78) if stealth else Color.WHITE)
 	draw_set_transform(Vector2.ZERO)
 	if veil_flash > 0:
@@ -1105,7 +1112,7 @@ func mood_update() -> void:
 	if status == "escaped":
 		next = "relief"
 	elif status == "caught":
-		next = "concern"
+		next = "awe"
 	elif status == "play":
 		var worst: float = exposed.max()
 		var close := false
@@ -1113,7 +1120,7 @@ func mood_update() -> void:
 			if guards[i].distance_to(p) < 90.0:
 				close = true
 		if worst > 0.1 or close:
-			next = "defiance"
+			next = "scrutiny"
 		elif lifting >= 0 or (moving and not stealth):
 			next = "resolve"
 		elif smug > 0.0:
