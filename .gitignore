@@ -1,0 +1,5 @@
+/target/
+/.godot/
+/dist/
+/bin/*.so
+/export_credentials.cfg
