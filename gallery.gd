@@ -1184,7 +1184,8 @@ func draw_menu() -> void:
 		# The job brief under the list, with the face you bring to it.
 		text(Vector2(105,514), DIFFICULTIES[selected].lines[0], 14, PAPER, false)
 		text(Vector2(105,534), DIFFICULTIES[selected].lines[1], 14, MUTED, false)
-		draw_portrait(Vector2(430,524), 34, DIFFICULTIES[selected].face)
+		# The portrait sits clear of the brief lines, which run long.
+		draw_portrait(Vector2(660,524), 40, DIFFICULTIES[selected].face)
 	if status in ["escaped","caught"]:
 		draw_portrait(Vector2(768,280),91,"relief" if status == "escaped" else "scrutiny")
 		text(Vector2(83,297),"%d / 7 jewels by value    ·    %d coins used    ·    %.1f s" % [haul(), purse-coins,elapsed],15,GOLD,false)

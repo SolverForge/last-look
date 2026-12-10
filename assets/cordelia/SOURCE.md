@@ -16,7 +16,11 @@ CC-BY-4.0 as noted above) as the game-sprite register anchor. Magenta field keye
 trimmed and squared to 96x96. Drawn rotated by facing in gallery.gd at 50 px; facial detail is not expected at
 this scale, identity is carried by the silver high ponytail, the black circuit clip at the tie and the
 black leather moto jacket.
-The striding frame (overhead-walk.png, imagegen request 6de196b5-931a-45f3-b966-ee27118ee676) is an edit of
-the same source image, posed with a real pedestrian-overhead photograph (Wikimedia Commons, "Walking in the
-Warehouse District, New Orleans, seen from above") as the walking-anatomy reference; keyed and squared the
-same way. gallery.gd alternates the two frames on the gait phase with a bob, a lean and a painted shadow.
+The two striding frames (overhead-walk.png, imagegen request 180d1553-4c80-4a5d-ab57-2e0be5f03cb2;
+overhead-walk2.png, imagegen request 7fbe5446-756c-418d-9fef-af1fbcdaf291) are edits of the same source
+image, posed with a real pedestrian-overhead photograph (Wikimedia Commons, "Walking in the Warehouse
+District, New Orleans, seen from above") as the walking-anatomy reference; keyed (flood-fill alpha for the
+charcoal field) and squared the same way, aligned by body centroid. The strides sit on opposite diagonals -
+one fist breaking the outline upper-right, the other lower-left - so the cycle alternates arms and legs
+contralaterally. gallery.gd cycles gather, stride, gather, opposite stride on the gait phase with a bob, a
+lean and a painted shadow.
