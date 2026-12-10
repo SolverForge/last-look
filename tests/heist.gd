@@ -8,6 +8,7 @@ func run() -> void:
 	await controls_throw_coins()
 	await emerald_needs_the_handoff()
 	await vault_needs_pin_and_pull()
+	await lesson_walkthrough()
 	g.queue_free()
 	await process_frame
 	quit(1 if failed else 0)
@@ -87,7 +88,7 @@ func controls_throw_coins() -> void:
 
 ## Same opening, same route, twice: the only difference is the coin at the Bronze.
 func emerald_run(with_coin: bool) -> Array:
-	await fresh({"pos": Vector2(430, 220), "coins": 1})
+	await fresh({"pos": Vector2(445, 195), "coins": 1})
 	if with_coin:
 		g.throw_coin(g.BRONZE)
 		await settle()
@@ -136,3 +137,53 @@ func vault_needs_pin_and_pull() -> void:
 	var pull := await vault_run(false)
 	check(pull[2][1] == g.VAULT, "Bronze coin alone: B walks over to cover the Vault")
 	check(pull[0] == "caught", "without the pin B catches her at the Vault door")
+
+func lesson_walkthrough() -> void:
+	if g:
+		g.queue_free()
+	g = load("res://gallery.tscn").instantiate()
+	root.add_child(g)
+	g.set_physics_process(false)
+	await key(KEY_ENTER)
+	check(g.chapter == 1 and g.stage == "throw", "ENTER on the title opens the lesson")
+	await settle()
+	check(not g.throw_coin(g.BRONZE) and g.coins == 1, "step 1 only accepts the Emerald door")
+	g.throw_coin(g.EMERALD)
+	await settle()
+	g.step(DT, Vector2.ZERO, false)
+	check(g.stage == "debrief" and g.pending[1] == g.EMERALD, "step 1 shows B pinned by the coin")
+	check(g.replan_reason().begins_with("B already stands there"), "the plan card explains the pin")
+	await key(KEY_ENTER)
+	check(g.chapter == 2, "ENTER moves on to the handoff")
+	await settle()
+	g.throw_coin(g.BRONZE)
+	await settle()
+	g.step(DT, Vector2.ZERO, false)
+	check(g.stage == "predict" and g.t == 0.0, "the watch waits for a prediction")
+	check(g.replan_reason() == "If B kept its old order: %d (-8)." % (g.pending[3] - 8), "the plan card names the rejected runner-up")
+	await key(KEY_2)
+	check(g.guess == 1 and g.stage == "run" and g.clock_running, "answering starts the beat clock")
+	await go(Vector2(335, 290))
+	await wait(func(): return g.guards[1].x > 420.0, 8.0)
+	for wp in [Vector2(215, 278), Vector2(120, 282)]:
+		await go(wp)
+	lift()
+	for wp in [Vector2(215, 278), Vector2(215, 540), Vector2(500, 556)]:
+		await go(wp)
+	g.step(DT, Vector2.ZERO, true)
+	check(g.status == "escaped", "step 2 can be won by following its instructions")
+	await key(KEY_ENTER)
+	check(g.chapter == 3 and g.coins == 2, "step 3 hands out two coins")
+	g.throw_coin(g.EMERALD)
+	g.throw_coin(g.BRONZE)
+	await settle()
+	await wait(func(): return g.guards[0].x > 565.0, 8.0)
+	for wp in [Vector2(500, 165), Vector2(512, 130), Vector2(512, 100)]:
+		await go(wp)
+	lift()
+	for wp in [Vector2(512, 165), Vector2(512, 235), Vector2(430, 300), Vector2(430, 520), Vector2(500, 556)]:
+		await go(wp)
+	g.step(DT, Vector2.ZERO, true)
+	check(g.status == "escaped" and g.haul() == 5, "step 3 can be won by following its instructions")
+	await key(KEY_ENTER)
+	check(g.chapter == 0 and g.status == "play" and g.coins == 3, "the lesson ends in the full heist")

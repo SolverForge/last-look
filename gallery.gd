@@ -164,7 +164,7 @@ func poll() -> void:
 			if in_flight == serial:
 				pending = Array(r)
 				pending_serial = serial
-				if before_coin.size() == 3 and replan.get("serial", -1) == serial:
+				if replan.get("serial", -1) == serial:
 					explain_replan()
 			in_flight = -1
 	if in_flight < 0 and pending_serial != serial:
@@ -182,9 +182,11 @@ func explain_replan() -> void:
 	replan["score"] = pending[3]
 	replan["moves"] = pending[4]
 	replan["micros"] = pending[5]
-	replan["ignore"] = evaluate(before_coin, values)
 	replan["values"] = values
 	replan["changed"] = []
+	if before_coin.size() != 3:
+		return
+	replan["ignore"] = evaluate(before_coin, values)
 	for g in 3:
 		if now[g] != before_coin[g]:
 			var alt := now.duplicate()
@@ -216,12 +218,14 @@ func throw_coin(post: int) -> bool:
 		hint = why
 		return false
 	coins -= 1
-	before_coin = [pending[0], pending[1], pending[2]] if pending.size() == 6 else ends.duplicate()
+	before_coin = [pending[0], pending[1], pending[2]] if pending.size() == 6 and pending_serial == serial else []
 	noise[post] = 0
 	serial += 1
 	replan = {"serial": serial, "post": post}
 	hint = "The watch heard a coin at the %s." % POST_NAMES[post]
 	chirp(1350, 0.12)
+	if chapter > 0:
+		lesson_after_throw()
 	poll()
 	return true
 
@@ -229,6 +233,8 @@ func throw_coin(post: int) -> bool:
 func throw_problem(post: int) -> String:
 	if post < 0:
 		return "Aim at a brass stud."
+	if chapter > 0 and (stage != "throw" or (required >= 0 and post != required)):
+		return "Not now." if stage != "throw" else "In this step: the %s." % POST_NAMES[required]
 	if coins <= 0:
 		return "No coins left."
 	var d: float = p.distance_to(POST_POS[post])
@@ -284,7 +290,9 @@ func move_guards() -> void:
 
 func step(dt: float, d: Vector2, interact: bool) -> void:
 	poll()
-	if status != "play":
+	if chapter > 0:
+		lesson_tick()
+	if status != "play" or stage in ["predict", "debrief"]:
 		return
 	elapsed += dt
 	if clock_running:
@@ -407,9 +415,18 @@ func _unhandled_input(e: InputEvent) -> void:
 
 
 func key(k: int) -> void:
+	if lesson_key(k):
+		return
 	match k:
 		KEY_ENTER, KEY_KP_ENTER:
-			if status in ["title", "caught", "escaped"]:
+			if status == "title":
+				start_chapter(1)
+			elif status in ["caught", "escaped"]:
+				setup({})
+				status = "play"
+		KEY_F:
+			if status == "title":
+				chapter = 0
 				setup({})
 				status = "play"
 		KEY_TAB, KEY_Q:
@@ -419,8 +436,11 @@ func key(k: int) -> void:
 			if status == "play":
 				throw_coin(aim)
 		KEY_R:
-			setup({})
-			status = "play"
+			if chapter > 0:
+				start_chapter(chapter)
+			else:
+				setup({})
+				status = "play"
 		KEY_H:
 			show_card = not show_card
 		KEY_M:
@@ -442,6 +462,10 @@ func _physics_process(dt: float) -> void:
 	queue_redraw()
 	if status != "play":
 		poll()
+		return
+	if chapter > 0 and stage in ["predict", "debrief"]:
+		poll()
+		lesson_tick()
 		return
 	var d := Vector2(
 		int(Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT)) - int(Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT)),
@@ -508,6 +532,7 @@ func _draw() -> void:
 	draw_aim()
 	if show_card:
 		draw_card()
+	draw_lesson()
 	draw_strip()
 	draw_overlay()
 
@@ -590,8 +615,8 @@ func draw_posts() -> void:
 		draw_arc(c, 13, 0, TAU, 28, GOLD if duty else MUTED, 2, true)
 		centered(c + Vector2(0, 5), str(values[i]), 13, Color("ffb35c") if values[i] >= NOISE else PAPER)
 		if duty:
-			var at: Vector2 = [Vector2(450, 172), Vector2(205, 322), Vector2(700, 183)][i]
-			centered(at, POST_NAMES[i].to_upper(), 10, GOLD)
+			var at: Vector2 = [Vector2(468, 112), Vector2(204, 243), Vector2(680, 183)][i]
+			text(at, "%s  %d" % [POST_NAMES[i].to_upper(), values[i]], 11, Color("ffb35c") if loud else GOLD)
 
 
 func draw_guards() -> void:
@@ -626,7 +651,7 @@ func draw_cordelia() -> void:
 
 
 func draw_aim() -> void:
-	if status != "play" or aim < 0:
+	if status != "play" or aim < 0 or (chapter > 0 and stage != "throw"):
 		return
 	var c: Vector2 = POST_POS[aim]
 	var why := throw_problem(aim)
@@ -669,11 +694,21 @@ func draw_card() -> void:
 		text(r.position + Vector2(12, 120), "Numbers on the floor = points per post.", 11, MUTED, false)
 
 
+## The changed guard whose old order is still legal and scores best: the
+## runner-up SolverForge rejected.
+func best_alternative() -> Array:
+	var found := []
+	for c in replan.get("changed", []):
+		if c[1] > -9999 and (found.is_empty() or c[1] > found[1]):
+			found = c
+	return found
+
+
 func replan_reason() -> String:
 	var post: int = replan["post"]
-	for c in replan["changed"]:
-		if c[0] != 2 or replan["changed"].size() == 1:
-			return "If %s kept its old order: %d (%+d)." % [LETTERS[c[0]], c[1], c[1] - replan["score"]]
+	var alt := best_alternative()
+	if not alt.is_empty():
+		return "If %s kept its old order: %d (%+d)." % [LETTERS[alt[0]], alt[1], alt[1] - replan["score"]]
 	if ends.has(post):
 		return "%s already stands there: holding earns %d now." % [LETTERS[ends.find(post)], replan["values"][post]]
 	return "Coin out of reach this beat; the plan holds."
@@ -696,9 +731,9 @@ func draw_overlay() -> void:
 		return
 	var titles := {"title": "LAST LOOK", "caught": "Caught.", "escaped": "Clean getaway.", "pause": "Paused."}
 	var lines := {
-		"title": ["Every 3 seconds SolverForge re-plans the night watch.", "Each guard takes one post next to its own; no two share one;", "the plan that collects the most points wins. A coin adds 100 points to a post.", "", "ENTER  start the heist"],
+		"title": ["Every 3 seconds SolverForge re-plans the night watch.", "Each guard takes one post next to its own; no two share one;", "the plan that collects the most points wins. A coin adds 100 points to a post.", "", "ENTER  lesson (three short steps)     F  skip to the full heist"],
 		"caught": [hint, "", "ENTER  try again"],
-		"escaped": ["Banked %d / 7 in %.1f seconds." % [haul(), elapsed], "", "ENTER  go again"],
+		"escaped": ["Banked %d / 7 in %.1f seconds." % [haul(), elapsed], "", "ENTER  " + (["go again", "next step", "next step", "full heist: both jewels, three coins"][chapter])],
 		"pause": ["ESC  resume   ·   R  restart   ·   M  sound"],
 	}
 	var r := Rect2(212, 196, 600, 188)
@@ -710,3 +745,131 @@ func draw_overlay() -> void:
 	for l in lines[status]:
 		text(r.position + Vector2(30, y), l, 15, GOLD if l.begins_with("ENTER") or l.begins_with("ESC") else PAPER, false)
 		y += 22
+
+# ---------------------------------------------------------------- lesson
+## The lesson runs on the real watch. Each chapter is a fresh setup; only the
+## stud you may throw at and when the beat clock runs are scripted.
+var chapter := 0 # 0 free heist, 1..3 lesson
+var stage := "" # throw, debrief, predict, run
+var required := -1
+var guess := -1
+
+
+func start_chapter(n: int) -> void:
+	chapter = n
+	guess = -1
+	match n:
+		1:
+			setup({"pos": Vector2(445, 195), "coins": 1, "clock": false, "hint": "Click the stud at the Emerald door."})
+			required = EMERALD
+		2:
+			setup({"pos": Vector2(445, 195), "coins": 1, "clock": false, "hint": "Click the Bronze stud beside the Vault."})
+			required = BRONZE
+		3:
+			setup({"pos": Vector2(440, 170), "coins": 2, "clock": false, "hint": "Throw at the Emerald door and at the Bronze, both before the next re-plan."})
+			required = -1
+	stage = "throw"
+	status = "play"
+
+
+func lesson_after_throw() -> void:
+	if chapter == 3:
+		clock_running = true
+		if coins == 0:
+			stage = "run"
+			hint = "Watch the plan card. When A leaves the doorway, go."
+		return
+	stage = "wait_plan"
+
+
+func lesson_tick() -> void:
+	if stage != "wait_plan" or pending_serial != serial or pending.size() != 6:
+		return
+	if chapter == 1:
+		stage = "debrief"
+		hint = "ENTER  next: the handoff"
+	elif chapter == 2:
+		stage = "predict"
+		hint = "Who will stand in the Vault doorway next?   1  A    2  B    3  C    4  nobody"
+
+
+func lesson_key(k: int) -> bool:
+	if chapter == 0:
+		return false
+	if stage == "debrief" and k in [KEY_ENTER, KEY_KP_ENTER]:
+		start_chapter(2)
+		return true
+	if stage == "predict" and k >= KEY_1 and k <= KEY_4:
+		guess = k - KEY_1
+		stage = "run"
+		clock_running = true
+		hint = "Hide south of the partition until B has passed."
+		return true
+	if status == "caught" and k in [KEY_ENTER, KEY_KP_ENTER]:
+		start_chapter(chapter)
+		return true
+	if status == "escaped" and k in [KEY_ENTER, KEY_KP_ENTER]:
+		if chapter < 3:
+			start_chapter(chapter + 1)
+		else:
+			chapter = 0
+			setup({})
+			status = "play"
+		return true
+	return stage in ["predict", "debrief"]
+
+
+func lesson_lines() -> Array:
+	match [chapter, stage]:
+		[1, "throw"], [1, "wait_plan"]:
+			return ["1 / 3   THE WATCH IS AN OPTIMIZER",
+				"Every 3 s SolverForge re-plans the guards. Each one",
+				"stays or steps to a linked post; no two share a post.",
+				"The plan with the most points wins: the numbers on",
+				"the floor. Doors pay 30 and 20, so A and B never leave.",
+				"Try the obvious: throw a coin at B's door."]
+		[1, "debrief"]:
+			return ["1 / 3   THE COIN PINNED HIM",
+				"The coin added 100 to the post B already holds.",
+				"Holding now earns him 120: the door stays shut.",
+				"A coin on a guard pins him there.",
+				"",
+				"ENTER  next"]
+		[2, "throw"], [2, "wait_plan"]:
+			return ["2 / 3   THE HANDOFF",
+				"Throw the coin next to the other door instead:",
+				"the Bronze, beside A at the Vault."]
+		[2, "predict"]:
+			return ["2 / 3   PREDICT",
+				"A will walk to the coin: +103.",
+				"The Vault would stand empty. Who covers it?",
+				"",
+				"1  A     2  B     3  C     4  nobody"]
+		[2, "run"]:
+			var right := guess == 1
+			return ["2 / 3   " + ("RIGHT: B COVERS THE VAULT" if right else "B COVERS THE VAULT"),
+				"The Vault pays 30, B's door only 20. Moving B scores",
+				"%d; keeping him home scores %d. SolverForge takes" % [replan.get("score", 0), best_alternative()[1] if not best_alternative().is_empty() else 0],
+				"the higher plan, so the Emerald door opens.",
+				"Hide south of the partition, let B pass, take",
+				"the emerald, leave by the street."]
+		[3, "throw"], [3, "run"]:
+			return ["3 / 3   PIN AND PULL",
+				"The Vault holds the Last Look diamond. Pull A",
+				"with the Bronze and B covers it, unless he is",
+				"pinned: a coin on his door pays him 120 > 30.",
+				"Throw both before the next re-plan, wait for A",
+				"to leave, take the diamond, leave by the street."]
+	return []
+
+
+func draw_lesson() -> void:
+	var lines := lesson_lines()
+	if lines.is_empty():
+		return
+	var r := Rect2(26, 22, 372, 22 + 16 * lines.size())
+	draw_rect(r, Color(0.03, 0.06, 0.08, 0.92))
+	draw_rect(Rect2(r.position, Vector2(r.size.x, 2)), Color("7fd0b8"))
+	for i in lines.size():
+		var col := Color("7fd0b8") if i == 0 else (GOLD if lines[i].begins_with("ENTER") or lines[i].begins_with("1  A") else PAPER)
+		text(r.position + Vector2(12, 18 + 16 * i), lines[i], 12 if i > 0 else 11, col, false)
