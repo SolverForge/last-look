@@ -1,6 +1,6 @@
 [package]
 name = "last-look"
-version = "0.1.11"
+version = "0.1.12"
 edition = "2024"
 [lib]
 crate-type = ["cdylib", "rlib"]
