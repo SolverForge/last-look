@@ -10,7 +10,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Select the stable toolchain
-        run: rustup toolchain install stable --profile minimal && rustup default stable && rustc --version
+        run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy && rustup default stable && rustc --version
       - run: make fmt-check clippy test
 
   game:
@@ -18,7 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Select the stable toolchain
-        run: rustup toolchain install stable --profile minimal && rustup default stable
+        run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy && rustup default stable
       - run: apt-get update -qq && apt-get install -y -qq unzip curl jq >/dev/null
       - run: make godot-editor game
 
@@ -28,7 +28,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Select the stable toolchain
-        run: rustup toolchain install stable --profile minimal && rustup default stable
+        run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy && rustup default stable
       - run: apt-get update -qq && apt-get install -y -qq unzip curl jq >/dev/null
       - run: make package
       - name: Create the Forgejo release
