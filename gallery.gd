@@ -79,10 +79,19 @@ var exposed := [0.0, 0.0, 0.0]
 var t := 0.0
 var clock_running := true
 var taken := [false, false]
-const PURSE := 10
 const PERIPHERAL := 100.0
-var coins := PURSE
-var stealth := true
+const DIFFICULTIES := [
+	{"name": "Venture Funded", "coins": 10, "face": "relief",
+	"lines": ["Ten coins. Burn rate is a rumor.", "Every guard gets an answer."]},
+	{"name": "Seed Round", "coins": 7, "face": "scrutiny",
+	"lines": ["Seven coins. Runway is real now.", "Every throw has to show traction."]},
+	{"name": "Bootstrapped", "coins": 5, "face": "resolve",
+	"lines": ["Five coins. Profitable by midnight.", "The watch is fully staffed; your margins are not."]},
+]
+var level := 1 # Seed Round, unless you pick otherwise on the title
+var purse := 7
+var coins := purse
+var stealth := false
 var stride_left := 0.0
 var foot_count := 0
 var veil_flash := 0.0
@@ -90,7 +99,14 @@ var glance := [0.0,0.0,0.0]
 var heard_at := [Vector2.ZERO,Vector2.ZERO,Vector2.ZERO]
 var step_player := AudioStreamPlayer.new()
 var soles := []
-const PORTRAITS := [preload("res://assets/cordelia/cordelia-resolve.png"),preload("res://assets/cordelia/cordelia-scrutiny.png"),preload("res://assets/cordelia/cordelia-relief.png")]
+const PORTRAITS := {
+	relief = preload("res://assets/cordelia/cordelia-relief.png"),
+	scrutiny = preload("res://assets/cordelia/cordelia-scrutiny.png"),
+	resolve = preload("res://assets/cordelia/cordelia-resolve.png"),
+	concern = preload("res://assets/cordelia/cordelia-concern.png"),
+	humor = preload("res://assets/cordelia/cordelia-humor.png"),
+	defiance = preload("res://assets/cordelia/cordelia-defiance.png"),
+}
 
 var lift := 0.0
 var lifting := -1
@@ -263,26 +279,30 @@ func nearest_open_slot() -> int:
 
 
 # ---------------------------------------------------------------- lifecycle
-var song := AudioStreamPlayer.new()
+var music: Array[AudioStreamPlayer] = []
+var track_gain := [1.0, 1.0]
 
 func _ready() -> void:
 	RenderingServer.set_default_clear_color(Color("0b141b"))
 	add_child(audio)
-	add_child(song)
 	add_child(step_player)
 	for quiet in [false,true]:
 		for left in [false,true]: soles.append(make_sole(quiet,left))
-	var pcm: PackedByteArray = watch.song_pcm()
-	var wav := AudioStreamWAV.new()
-	wav.format = AudioStreamWAV.FORMAT_16_BITS
-	wav.stereo = true
-	wav.mix_rate = watch.song_rate()
-	wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
-	wav.loop_end = pcm.size() / 4 # frames of 2 channels x 2 bytes
-	wav.data = pcm
-	song.stream = wav
-	song.volume_db = -7.0
-	song.play()
+	for t in watch.song_tracks():
+		var player := AudioStreamPlayer.new()
+		var pcm: PackedByteArray = watch.song_pcm(t)
+		var wav := AudioStreamWAV.new()
+		wav.format = AudioStreamWAV.FORMAT_16_BITS
+		wav.stereo = true
+		wav.mix_rate = watch.song_rate()
+		wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		wav.loop_end = pcm.size() / 4 # frames of 2 channels x 2 bytes
+		wav.data = pcm
+		player.stream = wav
+		player.volume_db = -60.0
+		add_child(player)
+		music.append(player)
+	music[0].play()
 	build_walk_graph()
 	build_hop_matrix()
 	if cfg.load("user://record.cfg") == OK:
@@ -309,8 +329,8 @@ func setup(o: Dictionary) -> void:
 	exposed = [0.0, 0.0, 0.0]
 	taken = [false, false]
 	route_goals.fill(Vector2.INF)
-	coins = o.get("coins", PURSE)
-	stealth = o.get("stealth",true)
+	coins = o.get("coins", purse)
+	stealth = o.get("stealth", false)
 	stride_left = 4.0
 	foot_count = 0
 	veil_flash = 0.0
@@ -480,6 +500,7 @@ func fly_coin(dt: float) -> void:
 				if guards[i].distance_to(POST_POS[j]) < guards[i].distance_to(POST_POS[near]): near = j
 			starts[i] = near
 	land_noise(at, slot)
+	smug = 2.5
 	chirp(1910,0.17)
 	serial += 1
 	pending = []
@@ -736,6 +757,10 @@ func _notification(what: int) -> void:
 func _physics_process(dt: float) -> void:
 	queue_redraw()
 	title_t += dt
+	music_mix(dt)
+	mood_t = minf(1.0, mood_t + dt * 3.5)
+	smug = maxf(0.0, smug - dt)
+	mood_update()
 	if status != "play":
 		poll()
 		return
@@ -745,7 +770,7 @@ func _physics_process(dt: float) -> void:
 	step(dt, d, Input.is_key_pressed(KEY_E))
 
 # ---------------------------------------------------------------- drawing
-const THIEF := preload("res://assets/cordelia/overhead.svg")
+const THIEF := preload("res://assets/cordelia/overhead.png")
 const FLOOR_ART := preload("res://assets/glass-wing.svg")
 const INK := Color("0b141b")
 const PAPER := Color("eee8da")
@@ -936,7 +961,7 @@ func draw_cordelia() -> void:
 	var stride := sin(gait) * 4.0 if moving else 0.0
 	draw_line(Vector2(-9 + stride, -5), Vector2(1 + stride, -5), INK, 5, true)
 	draw_line(Vector2(-9 - stride, 5), Vector2(1 - stride, 5), INK, 5, true)
-	draw_texture_rect(THIEF, Rect2(-22, -22, 44, 44), false,Color(0.78,0.93,1,0.78) if stealth else Color.WHITE)
+	draw_texture_rect(THIEF, Rect2(-25, -25, 50, 50), false,Color(0.78,0.93,1,0.78) if stealth else Color.WHITE)
 	draw_set_transform(Vector2.ZERO)
 	if veil_flash > 0:
 		draw_arc(p,18+(0.45-veil_flash)*50,0,TAU,48,Color(OK_GREEN if stealth else GOLD,veil_flash*2),1.8,true)
@@ -984,32 +1009,69 @@ func screen(next: String) -> void:
 	selected = 0
 	queue_redraw()
 
-func begin(practice: bool) -> void:
+func begin(practice: bool, pick := -1) -> void:
 	guided = practice
-	setup({"pos":Vector2(300,430),"stealth":false} if practice else {})
+	if practice:
+		purse = 10
+	elif pick >= 0:
+		level = pick
+		purse = int(DIFFICULTIES[pick].coins)
+	setup({"pos":Vector2(300,430)} if practice else {})
 	screen("play")
 
 func choices() -> Array:
 	match status:
 		"title": return ["Start heist", "Practice", "Sound", "Quit"]
+		"difficulty":
+			var rows := []
+			for d in DIFFICULTIES:
+				rows.append("%s · %d coins" % [d.name, d.coins])
+			rows.append("Back")
+			return rows
 		"sound": return ["Music", "Effects", "Back"]
 		"pause": return ["Resume", "Sound", "Restart", "Leave heist"]
 		"caught": return ["Retry", "Main menu"]
 		_: return ["Play again", "Main menu"]
 
 func choose(idx: int) -> void:
-	match choices()[idx]:
-		"Start heist", "Play again": begin(false)
-		"Practice": begin(true)
-		"Restart", "Retry": begin(guided)
-		"Sound":
-			return_to = status
-			screen("sound")
-		"Music", "Effects": adjust(idx, fmod(volumes[idx]+0.25,1.25))
-		"Back": screen(return_to)
-		"Resume": screen("play")
-		"Quit": get_tree().quit()
-		_: screen("title")
+	var picked: String = choices()[idx]
+	match status:
+		"title":
+			match picked:
+				"Start heist":
+					screen("difficulty")
+					selected = level
+				"Practice": begin(true)
+				"Sound":
+					return_to = status
+					screen("sound")
+				"Quit": get_tree().quit()
+		"difficulty":
+			if idx < DIFFICULTIES.size():
+				begin(false, idx)
+			else:
+				screen("title")
+		"sound":
+			match picked:
+				"Music", "Effects": adjust(idx, fmod(volumes[idx]+0.25,1.25))
+				"Back": screen(return_to)
+		"pause":
+			match picked:
+				"Resume": screen("play")
+				"Sound":
+					return_to = status
+					screen("sound")
+				"Restart": begin(guided)
+				"Leave heist": screen("title")
+		"caught":
+			match picked:
+				"Retry": begin(guided)
+				"Main menu": screen("title")
+		_:
+			match picked:
+				"Play again": begin(false)
+				"Main menu": screen("title")
+
 
 func adjust(i: int, amount: float) -> void:
 	volumes[i] = clampf(amount,0,1)
@@ -1018,12 +1080,77 @@ func adjust(i: int, amount: float) -> void:
 	if i == 1: chirp(630,0.07)
 
 func apply_mix() -> void:
-	song.volume_db = linear_to_db(maxf(0.00001,volumes[0])) - 4.0
 	audio.volume_db = linear_to_db(maxf(0.00001,volumes[1]))
+
+## Her face, top left, reacts to the night, on the brand sheet's vocabulary:
+## waiting is scrutiny, a guard too close is defiance, the lift is resolve, a
+## plan that just worked earns a small release of humor, a clean getaway is
+## relief. The switch crossfades between the approved frames.
+var mood_i := "scrutiny"
+var mood_prev := "scrutiny"
+var mood_t := 1.0
+var smug := 0.0 # seconds of earned humor after a coin does its job
+
+func mood_update() -> void:
+	var next := "scrutiny"
+	if status == "escaped":
+		next = "relief"
+	elif status == "caught":
+		next = "concern"
+	elif status == "play":
+		var worst: float = exposed.max()
+		var close := false
+		for i in 3:
+			if guards[i].distance_to(p) < 90.0:
+				close = true
+		if worst > 0.1 or close:
+			next = "defiance"
+		elif lifting >= 0 or (moving and not stealth):
+			next = "resolve"
+		elif smug > 0.0:
+			next = "humor"
+	set_mood(next)
+
+func set_mood(next: String) -> void:
+	if next != mood_i:
+		mood_prev = mood_i
+		mood_i = next
+		mood_t = 0.0
+
+func draw_avatar(c: Vector2,r: float) -> void:
+	draw_circle(c,r+3,INK,true,-1,true)
+	var shape := PackedVector2Array()
+	var uv := PackedVector2Array()
+	for i in 64:
+		var dir := Vector2.from_angle(TAU*i/64.0)
+		shape.append(c+dir*r*(1.0 + 0.05*sin(PI*mood_t)))
+		uv.append(Vector2(0.5,0.5)+dir*0.5)
+	if mood_t < 1.0:
+		var fade := PackedColorArray([Color(1,1,1,1.0-mood_t)])
+		draw_polygon(shape,fade,uv,PORTRAITS[mood_prev])
+	var top := PackedColorArray([Color(1,1,1,minf(1.0,mood_t))])
+	draw_polygon(shape,top,uv,PORTRAITS[mood_i])
+	draw_arc(c,r+1,0,TAU,64,OK_GREEN if stealth else GOLD,1.4,true)
+
+## Two demoscene scores: the nocturne for the museum at rest, the run for the
+## heist. They crossfade by screen; the pause ducks whichever one is on.
+func music_mix(dt: float) -> void:
+	var want := 0
+	if status == "play" or status == "pause" or (status == "sound" and return_to == "play"):
+		want = 1
+	var duck := 0.35 if status == "pause" else 1.0
+	for i in music.size():
+		var target: float = volumes[0] * track_gain[i] * (duck if i == want else 0.0)
+		var goal := linear_to_db(maxf(target, 0.0001))
+		music[i].volume_db = move_toward(music[i].volume_db, goal, dt * 30.0)
+		if i == want and not music[i].playing and target > 0.01:
+			music[i].play()
+		elif i != want and music[i].playing and music[i].volume_db <= -55.0:
+			music[i].stop()
 
 func menu_hit(at: Vector2) -> int:
 	if at.x < 72 or at.x > 402: return -1
-	var i := floori((at.y-315)/40)
+	var i := floori((at.y-315)/40.0)
 	return i if i >= 0 and i < choices().size() else -1
 
 func draw_menu() -> void:
@@ -1035,11 +1162,16 @@ func draw_menu() -> void:
 			draw_line(tip-dir*14*shine,tip+dir*14*shine,Color(PAPER,shine),1.2,true)
 	else:
 		draw_rect(Rect2(0,0,1024,576),Color(0.018,0.042,0.055,0.82))
-	var heading: String = {"title":"LAST LOOK", "pause":"Paused", "sound":"Sound", "caught":"Spotted", "escaped":"Clean getaway"}[status]
+	var heading: String = {"title":"LAST LOOK", "difficulty":"How much runway?", "pause":"Paused", "sound":"Sound", "caught":"Spotted", "escaped":"Clean getaway"}[status]
 	text(Vector2(76,260),heading,76,PAPER,false)
+	if status == "difficulty":
+		# The job brief under the list, with the face you bring to it.
+		text(Vector2(105,514), DIFFICULTIES[selected].lines[0], 14, PAPER, false)
+		text(Vector2(105,534), DIFFICULTIES[selected].lines[1], 14, MUTED, false)
+		draw_portrait(Vector2(430,524), 34, DIFFICULTIES[selected].face)
 	if status in ["escaped","caught"]:
-		draw_portrait(Vector2(768,280),91,2 if status == "escaped" else 1)
-		text(Vector2(83,297),"%d / 7 jewels by value    ·    %d coins used    ·    %.1f s" % [haul(),PURSE-coins,elapsed],15,GOLD,false)
+		draw_portrait(Vector2(768,280),91,"relief" if status == "escaped" else "scrutiny")
+		text(Vector2(83,297),"%d / 7 jewels by value    ·    %d coins used    ·    %.1f s" % [haul(), purse-coins,elapsed],15,GOLD,false)
 	var labels := choices()
 	for i in labels.size():
 		var y := 343+i*40
@@ -1051,7 +1183,7 @@ func draw_menu() -> void:
 			draw_circle(Vector2(214+160*volumes[i],y-7),6,GOLD,true,-1,true)
 
 func draw_inventory() -> void:
-	draw_portrait(Vector2(45,47),26,1 if stealth else 0)
+	draw_avatar(Vector2(45,47),26)
 	var cpos := Vector2(86,39)
 	draw_circle(cpos,7,INK,true,-1,true)
 	draw_arc(cpos,6,0,TAU,32,GOLD,2,true)
@@ -1064,7 +1196,7 @@ func draw_inventory() -> void:
 		draw_polyline(shape+PackedVector2Array([shape[0]]),JEWEL_COLORS[i],1,true)
 	if guided: draw_practice()
 
-func draw_portrait(c: Vector2,r: float,expression: int) -> void:
+func draw_portrait(c: Vector2,r: float,face: String) -> void:
 	var shape := PackedVector2Array()
 	var uv := PackedVector2Array()
 	for i in 64:
@@ -1072,8 +1204,8 @@ func draw_portrait(c: Vector2,r: float,expression: int) -> void:
 		shape.append(c+dir*r)
 		uv.append(Vector2(0.5,0.5)+dir*0.5)
 	draw_circle(c,r+3,INK,true,-1,true)
-	draw_polygon(shape,PackedColorArray([Color.WHITE]),uv,PORTRAITS[expression])
-	draw_arc(c,r+1,0,TAU,64,OK_GREEN if expression==1 else GOLD,1.4,true)
+	draw_polygon(shape,PackedColorArray([Color.WHITE]),uv,PORTRAITS[face])
+	draw_arc(c,r+1,0,TAU,64,GOLD,1.4,true)
 
 func practice_cue() -> Array:
 	var door: Vector2 = POST_POS[EMERALD_DOOR]
@@ -1082,15 +1214,15 @@ func practice_cue() -> Array:
 	if lifting >= 0: return [] # the jewel has its own hold prompt
 	if p.x < door.x-10: return [JEWELS[0],"Stand beside the emerald"]
 	if not coin_anim.is_empty() or pending_serial != serial: return []
-	var clear := true
+	if coins == purse:
+		return [Vector2(240,300),"Click here · draw the guard away"]
 	for i in 3:
-		if guards[i].distance_to(door)<40 or sees(i,door): clear = false
-	if clear: return [door,"Door clear · move with WASD"]
-	for i in 3:
-		if ends[i]>=POSTS and guards[i].distance_to(door)<40 and target_pos(ends[i]).distance_to(door)>40:
-			return [door,"Wait for the guard to leave"]
-	if coins == 0: return [door,"Watch the cones for an opening"]
-	return [Vector2(240,300),"Click here · draw the guard away" if coins==PURSE else "Still covered · lure him farther"]
+		if sees(i, door): return [door,"Wait for the guard to look away"]
+	if not stealth:
+		for i in 3:
+			if guards[i].distance_to(door) < 110.0:
+				return [door,"Too close · Shift to sneak"]
+	return [door,"Door clear · move with WASD"]
 
 func draw_practice() -> void:
 	var cue := practice_cue()

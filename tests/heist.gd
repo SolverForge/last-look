@@ -10,13 +10,27 @@ func run() -> void:
 	await stealth_and_marble()
 	await a_coin_only_b_hears_empties_the_emerald()
 	await the_vault_opens_only_when_a_is_pulled()
+	await selector_routes_the_purse()
 	g.queue_free()
 	await process_frame
 	quit(1 if failed else 0)
 
 
+func selector_routes_the_purse() -> void:
+	# The difficulty selector routes: title -> difficulty -> picked purse -> play.
+	g.screen("title")
+	g.choose(0)
+	check(g.status == "difficulty","start heist opens the runway picker")
+	g.choose(2)
+	check(g.status == "play" and g.purse == 5,"bootstrapped purse reaches the floor")
+	g.screen("title")
+	g.choose(0)
+	g.choose(0)
+	check(g.purse == 10 and g.status == "play","venture funded purse reaches the floor")
+
+
 func stealth_and_marble() -> void:
-	await fresh({"pos":Vector2(350,320),"clock":false})
+	await fresh({"pos":Vector2(350,320),"clock":false,"stealth":true})
 	g.guards[0] = Vector2(280,320)
 	g.angles[0] = PI
 	check(not g.sees(0,g.p), "sneaking outside a cone stays unseen")
@@ -81,12 +95,12 @@ func quiet_watch_never_leaves_a_jewel() -> void:
 
 func controls_throw_coins_anywhere() -> void:
 	await fresh({"pos": Vector2(430, 220)})
-	check(g.coins == 10, "a new heist starts with ten coins")
+	check(g.coins == 7, "a new heist starts on Seed Round: seven coins")
 	await key(KEY_TAB)
 	var spot: Vector2 = g.aim
 	check(g.throw_problem(spot) == "", "TAB selects a throw spot in range")
 	await key(KEY_SPACE)
-	check(g.coins == 9 and not g.coin_anim.is_empty(), "SPACE throws the coin at the selected spot")
+	check(g.coins == 6 and not g.coin_anim.is_empty(), "SPACE throws the coin at the selected spot")
 	g.coin_anim = {} # land it instantly for the rest of the test
 	var click := InputEventMouseButton.new()
 	click.button_index = MOUSE_BUTTON_LEFT
@@ -94,7 +108,7 @@ func controls_throw_coins_anywhere() -> void:
 	click.position = Vector2(300, 214) # a free point, no stud anywhere
 	# Headless Godot drops synthetic mouse events; the xvfb run clicks for real.
 	g._unhandled_input(click)
-	check(g.coins == 8 and not g.coin_anim.is_empty(), "clicking any floor point throws there")
+	check(g.coins == 5 and not g.coin_anim.is_empty(), "clicking any floor point throws there")
 	land()
 	for i in 8:
 		await key(KEY_SPACE)
@@ -114,6 +128,8 @@ func a_coin_only_b_hears_empties_the_emerald() -> void:
 
 func emerald_run(with_coin: bool) -> String:
 	await fresh({"pos": Vector2(300, 430)})
+	await key(KEY_SHIFT)
+	check(g.stealth, "the heist runs sneaking: only cones catch her")
 	if with_coin:
 		check(g.throw_coin(Vector2(240, 300)), "the west-hall throw is accepted")
 		land()
@@ -141,6 +157,8 @@ func the_vault_opens_only_when_a_is_pulled() -> void:
 
 func vault_run(with_coin: bool) -> String:
 	await fresh({"pos": Vector2(430, 220), "coins": 3, "stale": [0, 0, 2, 1]})
+	await key(KEY_SHIFT)
+	check(g.stealth, "the vault run sneaks too")
 	if with_coin:
 		check(g.throw_coin(Vector2(330, 180)), "the pull throw is accepted")
 		land()
@@ -162,6 +180,7 @@ func vault_run(with_coin: bool) -> String:
 		await go(wp, 10.0)
 	if with_coin:
 		check(g.status == "play", "still free at the vault door")
+
 	lift_jewel()
 
 	for wp in [Vector2(512, 143), Vector2(512, 235), Vector2(430, 300), Vector2(430, 520), Vector2(500, 556)]:
