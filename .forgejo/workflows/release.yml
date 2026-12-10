@@ -1,0 +1,79 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+jobs:
+  rust:
+    runs-on: rust
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select the stable toolchain
+        run: rustup toolchain install stable --profile minimal && rustup default stable && rustc --version
+      - run: cargo fmt --check
+      - run: cargo clippy --release --locked --all-targets -- -D warnings
+      - run: cargo test --release --locked
+
+  game:
+    runs-on: rust
+    env:
+      GODOT: Godot_v4.7.1-stable_linux.x86_64
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select the stable toolchain
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: |
+          apt-get update -qq && apt-get install -y -qq unzip curl jq >/dev/null
+          cargo build --release --locked
+          install -Dm755 target/release/liblast_look.so bin/liblast_look.so
+      - name: Install Godot 4.7.1
+        run: |
+          curl -fsSL -o godot.zip "https://github.com/godotengine/godot-builds/releases/download/4.7.1-stable/$GODOT.zip"
+          unzip -q godot.zip && chmod +x "$GODOT"
+      - run: |
+          ./"$GODOT" --headless --editor --quit --path .
+          ./"$GODOT" --headless --audio-driver Dummy --path . --script tests/heist.gd
+
+  package:
+    needs: [rust, game]
+    runs-on: rust
+    env:
+      GODOT: Godot_v4.7.1-stable_linux.x86_64
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select the stable toolchain
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: apt-get update -qq && apt-get install -y -qq unzip curl jq >/dev/null
+      - run: cargo build --release --locked && install -Dm755 target/release/liblast_look.so bin/liblast_look.so
+      - name: Install Godot and the export templates
+        run: |
+          curl -fsSL -o godot.zip "https://github.com/godotengine/godot-builds/releases/download/4.7.1-stable/$GODOT.zip"
+          unzip -q godot.zip && chmod +x "$GODOT"
+          curl -fsSL -o templates.tpz "https://github.com/godotengine/godot-builds/releases/download/4.7.1-stable/Godot_v4.7.1-stable_export_templates.tpz"
+          mkdir -p "$HOME/.local/share/godot/export_templates"
+          unzip -q templates.tpz -d "$HOME/.local/share/godot/export_templates"
+          mv "$HOME/.local/share/godot/export_templates/templates" "$HOME/.local/share/godot/export_templates/4.7.1.stable"
+      - name: Package the Linux build
+        run: GODOT_BIN="$PWD/$GODOT" ./tools/package
+      - name: Create the Forgejo release
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          ./tools/extract-changelog "$version" > notes.md
+          api="${GITHUB_SERVER_URL%/}/api/v1/repos/${GITHUB_REPOSITORY}"
+          auth="Authorization: token $TOKEN"
+          payload="$(jq -n --arg tag "$GITHUB_REF_NAME" --arg name "Last Look $version" --rawfile body notes.md \
+            '{tag_name: $tag, name: $name, body: $body, draft: false, prerelease: false}')"
+          id="$(curl -fsS -H "$auth" "$api/releases/tags/$GITHUB_REF_NAME" | jq -r '.id // empty')"
+          if [[ -z "$id" ]]; then
+            id="$(curl -fsS -X POST -H "$auth" -H 'Content-Type: application/json' -d "$payload" "$api/releases" | jq -r .id)"
+          else
+            curl -fsS -X PATCH -H "$auth" -H 'Content-Type: application/json' -d "$payload" "$api/releases/$id" >/dev/null
+          fi
+          for asset in dist/last-look-linux-x86_64.tar.gz dist/SHA256SUMS; do
+            curl -fsS -X POST -H "$auth" -F "attachment=@${asset}" \
+              "$api/releases/$id/assets?name=$(basename "$asset")" >/dev/null
+          done
+          echo "release $id with $(ls -l dist/last-look-linux-x86_64.tar.gz | awk '{print $5}') bytes of archive"

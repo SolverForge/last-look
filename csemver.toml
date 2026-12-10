@@ -1,0 +1,42 @@
+# csemver owns every version surface of the game: the crate, its lockfile
+# entry and the Godot project. Preview with `csemver --dry-run` before a cut.
+tagPrefix = "v"
+releaseCommitMessageFormat = "chore(release): {{currentTag}}"
+commitUrlFormat = "https://github.com/SolverForge/last-look/commit/{{hash}}"
+compareUrlFormat = "https://github.com/SolverForge/last-look/compare/{{previousTag}}...{{currentTag}}"
+issueUrlFormat = "https://github.com/SolverForge/last-look/issues/{{id}}"
+
+packageFiles = [
+  { filename = 'Cargo.toml', type = 'regex', pattern = '^version = "([0-9]+\.[0-9]+\.[0-9]+)"', versionGroup = 1 },
+]
+
+types = [
+  { type = 'feat', section = 'Features' },
+  { type = 'fix', section = 'Bug Fixes' },
+  { type = 'perf', section = 'Performance Improvements' },
+  { type = 'refactor', section = 'Code Refactoring' },
+  { type = 'docs', section = 'Documentation' },
+  { type = 'chore', effect = 'hidden' },
+  { type = 'style', effect = 'hidden' },
+  { type = 'test', effect = 'hidden' },
+  { type = 'build', effect = 'hidden' },
+  { type = 'ci', effect = 'hidden' },
+]
+
+[[bumpFiles]]
+filename = 'Cargo.toml'
+type = 'regex'
+pattern = '^version = "([0-9]+\.[0-9]+\.[0-9]+)"'
+versionGroup = 1
+
+[[bumpFiles]]
+filename = 'Cargo.lock'
+type = 'regex'
+pattern = '^name = "last-look"$[[:space:]]^version = "([0-9]+\.[0-9]+\.[0-9]+)"'
+versionGroup = 1
+
+[[bumpFiles]]
+filename = 'project.godot'
+type = 'regex'
+pattern = '^config/version="([0-9]+\.[0-9]+\.[0-9]+)"'
+versionGroup = 1

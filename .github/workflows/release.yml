@@ -1,0 +1,73 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --check
+      - run: cargo clippy --release --locked --all-targets -- -D warnings
+      - run: cargo test --release --locked
+
+  game:
+    runs-on: ubuntu-latest
+    env:
+      GODOT: Godot_v4.7.1-stable_linux.x86_64
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked && install -Dm755 target/release/liblast_look.so bin/liblast_look.so
+      - name: Install Godot 4.7.1
+        run: |
+          curl -fsSL -o godot.zip "https://github.com/godotengine/godot-builds/releases/download/4.7.1-stable/$GODOT.zip"
+          unzip -q godot.zip && chmod +x "$GODOT"
+      - run: |
+          ./"$GODOT" --headless --editor --quit --path .
+          ./"$GODOT" --headless --audio-driver Dummy --path . --script tests/heist.gd
+
+  package:
+    needs: [rust, game]
+    runs-on: ubuntu-latest
+    env:
+      GODOT: Godot_v4.7.1-stable_linux.x86_64
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build the extension library
+        run: cargo build --release --locked && install -Dm755 target/release/liblast_look.so bin/liblast_look.so
+      - name: Install Godot and the export templates
+        run: |
+          curl -fsSL -o godot.zip "https://github.com/godotengine/godot-builds/releases/download/4.7.1-stable/$GODOT.zip"
+          unzip -q godot.zip && chmod +x "$GODOT"
+          curl -fsSL -o templates.tpz "https://github.com/godotengine/godot-builds/releases/download/4.7.1-stable/Godot_v4.7.1-stable_export_templates.tpz"
+          mkdir -p "$HOME/.local/share/godot/export_templates"
+          unzip -q templates.tpz -d "$HOME/.local/share/godot/export_templates"
+          mv "$HOME/.local/share/godot/export_templates/templates" "$HOME/.local/share/godot/export_templates/4.7.1.stable"
+      - name: Package the Linux build
+        run: GODOT_BIN="$PWD/$GODOT" ./tools/package
+      - name: Read the release notes
+        run: |
+          ./tools/extract-changelog "${GITHUB_REF_NAME#v}" > notes.md
+          echo "--- notes.md"
+          cat notes.md
+      - name: Create the release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "Last Look ${{ github.ref_name }}"
+          body_path: notes.md
+          files: |
+            dist/last-look-linux-x86_64.tar.gz
+            dist/SHA256SUMS
