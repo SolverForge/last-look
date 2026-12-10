@@ -7,7 +7,7 @@ touch dist/.gdignore
 GODOT_BIN="$godot" ./play --headless --quit-after 10
 mkdir -p dist/last-look/notices
 "$godot" --headless --path . --export-release Linux "$PWD/dist/last-look/LastLook"
-mkdir -p dist/last-look-win
+
 cp LICENSE LICENSE-Grim-Delver dist/last-look/notices/
 cp assets/kenney/License.txt dist/last-look/notices/Kenney.txt
 cp assets/lucide/LICENSE dist/last-look/notices/Lucide.txt
@@ -19,21 +19,3 @@ mkdir -p dist/last-look/artifacts
 cp artifacts/practice-*.png dist/last-look/artifacts/
 tar -C dist -czf dist/last-look-linux-x86_64.tar.gz last-look
 (cd dist && sha256sum last-look-linux-x86_64.tar.gz > SHA256SUMS)
-
-# Windows: cross-build the GDExtension dll, export the Windows preset and
-# compile the MSI installer. The dll needs the mingw64 cross toolchain; the
-# installer needs wix (dotnet tool) or wixl (msitools). The GitHub windows
-# job builds this on a windows runner instead and attaches both artifacts.
-dll="bin/last_look.dll"
-if [ ! -f "$dll" ] || [ "${REBUILD_DLL:-0}" = "1" ]; then
-    CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-target}" cargo build --release --locked --target x86_64-pc-windows-gnu
-    find "${CARGO_TARGET_DIR:-target}/x86_64-pc-windows-gnu/release" -name 'last_look.dll' -exec cp {} "$dll" \;
-fi
-"$godot" --headless --path . --export-release Windows "$PWD/dist/last-look-win/LastLook.exe"
-version=$(sed -n 's/^config\/version="\([^"]*\)"/\1/p' project.godot)
-# Local Linux proof and cut path: wixl (msitools). The GitHub windows job
-# compiles the same wxs with WiX on the runner.
-if command -v wixl >/dev/null; then
-    wixl -o "dist/LastLook-$version-setup.msi" packaging/msi/LastLook.wxs
-    (cd dist && sha256sum "LastLook-$version-setup.msi" >> SHA256SUMS)
-fi

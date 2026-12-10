@@ -2,5 +2,6 @@
 /.godot/
 /dist/
 /bin/*.so
+/bin/last_look.dll
 /export_credentials.cfg
 /.cache/

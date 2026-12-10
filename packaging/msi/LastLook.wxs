@@ -18,31 +18,43 @@
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="ProgramFiles64Folder">
         <Directory Id="INSTALLFOLDER" Name="Last Look">
-          <Component Id="GameExe">
+          <Component Id="GameExe" Guid="321a7aeb-2e4d-4173-b94f-1f5c3b6740cd" Win64="yes">
             <File Id="LastLookExe" Name="LastLook.exe" Source="dist/last-look-win/LastLook.exe" KeyPath="yes" />
             <RegistryValue Root="HKLM" Key="Software\SolverForge\Last Look" Name="Path" Type="string" Value="[INSTALLFOLDER]LastLook.exe" />
             <Shortcut Id="StartMenuShortcut" Directory="LastLookMenu" Name="Last Look"
                       Description="A museum heist against a solver-planned watch"
-                      Icon="LastLookIcon" WorkingDirectory="INSTALLFOLDER" Advertise="no" />
+                      Icon="LastLookIcon" WorkingDirectory="INSTALLFOLDER"
+                      Target="[#LastLookExe]" Advertise="no" />
+
           </Component>
-          <Component Id="GameDll">
-            <File Id="LastLookDll" Name="last_look.dll" Source="bin/last_look.dll" KeyPath="yes" />
+          <Component Id="GameDll" Guid="44e75918-4372-4c99-a038-6c3d7a37c85a" Win64="yes">
+            <File Id="LastLookDll" Name="last_look.dll" Source="dist/last-look-win/last_look.dll" KeyPath="yes" />
           </Component>
-          <Component Id="GamePck">
+          <Component Id="GamePck" Guid="60527c53-f0ea-4eaa-a3b4-2adbebdbd185" Win64="yes">
             <File Id="LastLookPck" Name="LastLook.pck" Source="dist/last-look-win/LastLook.pck" KeyPath="yes" />
           </Component>
+          <Directory Id="Notices" Name="notices">
+            <Component Id="GameNotices" Guid="da514e26-3d11-4397-b8f9-d79b19d6477d" Win64="yes">
+              <File Id="GameLicense" Name="LICENSE" Source="LICENSE" KeyPath="yes" />
+              <File Id="GrimDelverLicense" Name="LICENSE-Grim-Delver" Source="LICENSE-Grim-Delver" />
+              <File Id="KenneyLicense" Name="Kenney.txt" Source="assets/kenney/License.txt" />
+              <File Id="LucideLicense" Name="Lucide.txt" Source="assets/lucide/LICENSE" />
+              <File Id="CordeliaNotice" Name="Cordelia.md" Source="assets/cordelia/SOURCE.md" />
+            </Component>
+          </Directory>
         </Directory>
       </Directory>
       <Directory Id="ProgramMenuFolder">
         <Directory Id="LastLookMenu" Name="Last Look" />
       </Directory>
-      <Directory Id="DesktopFolder" />
+
     </Directory>
 
     <Feature Id="Main" Title="Last Look" Level="1">
       <ComponentRef Id="GameExe" />
       <ComponentRef Id="GameDll" />
       <ComponentRef Id="GamePck" />
+      <ComponentRef Id="GameNotices" />
     </Feature>
   </Product>
 </Wix>
