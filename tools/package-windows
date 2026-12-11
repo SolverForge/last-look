@@ -2,12 +2,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 godot=${GODOT_BIN:-godot}
-# Windows runners build with the msvc toolchain they ship; Linux cross
-# builds need the mingw64 target installed.
-case "$(uname -s)" in
-    MINGW*|MSYS*|CYGWIN*) target=x86_64-pc-windows-msvc ;;
-    *)                    target=x86_64-pc-windows-gnu ;;
-esac
+# The mingw-w64 configuration: proven under Wine, identical to the MSI build.
+target=x86_64-pc-windows-gnu
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-target}
 cargo build --release --locked --target "$target"
 install -m 755 "$CARGO_TARGET_DIR/$target/release/last_look.dll" bin/last_look.dll

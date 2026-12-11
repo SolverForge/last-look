@@ -59,6 +59,9 @@ jobs:
         shell: bash
         run: |
           set -e
+          rustup target add x86_64-pc-windows-gnu
+          export PATH="/c/msys64/mingw64/bin:$PATH"
+          x86_64-w64-mingw32-gcc --version | head -1
           GODOT_VERSION=4.7.1-stable
           mkdir -p .cache/godot
           curl -fsSL -o .cache/godot/godot.zip "https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_win64.exe.zip"
