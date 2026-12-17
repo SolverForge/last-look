@@ -62,7 +62,7 @@ banner:
 build: banner
 	@printf "$(CYAN)$(ARROW) $(BOLD)Building the GDExtension...$(RESET)\n"
 	@cargo build --release --locked && \
-		install -m755 target/release/liblast_look.so bin/liblast_look.so && \
+		install -m755 "$${CARGO_TARGET_DIR:-target}/release/liblast_look.so" bin/liblast_look.so && \
 		printf "$(GREEN)$(CHECK) bin/liblast_look.so v$(VERSION)$(RESET)\n" || \
 		(printf "$(RED)$(CROSS) Build failed$(RESET)\n" && exit 1)
 
