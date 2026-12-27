@@ -2,6 +2,29 @@
 
 All notable changes to this project will be documented in this file. See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.1.14](https://github.com/SolverForge/last-look/compare/v0.1.13...v0.1.14) (2026-12-27)
+
+
+### Features
+
+* **campaign:** give Cordelia three nights to recover six stones ([43ce102](https://github.com/SolverForge/last-look/commit/43ce1025a77d7a5c14bb3c982eafc585cc0d92c6))
+* **glass:** set the first heist in a moonlit celestial gallery ([00721c1](https://github.com/SolverForge/last-look/commit/00721c1140288ec2a44aa620a79f2596c2939695))
+* **music:** score each heist for its own room ([47c298e](https://github.com/SolverForge/last-look/commit/47c298e4692695af05f074ca9a85804c481edbeb))
+* **records:** score escaped heists and preserve the collection ([9fbeb7f](https://github.com/SolverForge/last-look/commit/9fbeb7fc847a0eecb4e1247f1f0b1682e9c23d62))
+
+
+### Bug Fixes
+
+* **build:** honor CARGO_TARGET_DIR when installing the Godot extension ([f071d99](https://github.com/SolverForge/last-look/commit/f071d999d4af55e6500de0df0855f86ff4ddbd1f))
+* **interiors:** give the museum solid, depth-sorted furnishings ([6df9482](https://github.com/SolverForge/last-look/commit/6df948221281e48c1694a3a37a03190bbb2cd761))
+* **watch:** join native solves before Godot unloads the library ([43ae057](https://github.com/SolverForge/last-look/commit/43ae057b5a43a1d4e1de26a3c582526e0a762d99))
+
+
+### Documentation
+
+* illustrate the three heists with live campaign captures ([a228d76](https://github.com/SolverForge/last-look/commit/a228d768e91f8c109c776b0b5a90a212060a3c2b))
+
+
 ## [0.1.13](https://github.com/SolverForge/last-look/compare/v0.1.2...v0.1.13) (2026-12-11)
 
 
