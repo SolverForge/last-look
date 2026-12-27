@@ -17,6 +17,16 @@ unsafe impl ExtensionLibrary for LastLook {}
 #[class(base = RefCounted, init)]
 struct NightWatch {
     rx: Option<Receiver<Result<Plan, String>>>,
+    worker: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Drop for NightWatch {
+    fn drop(&mut self) {
+        // Godot may unload the native library immediately after releasing this watch.
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
 }
 
 fn situation(
@@ -87,9 +97,12 @@ impl NightWatch {
         };
         let (tx, rx) = channel();
         self.rx = Some(rx);
-        std::thread::spawn(move || {
+        if let Some(previous) = self.worker.take() {
+            let _ = previous.join();
+        }
+        self.worker = Some(std::thread::spawn(move || {
             let _ = tx.send(planner::plan(s));
-        });
+        }));
         true
     }
 
