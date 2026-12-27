@@ -176,8 +176,28 @@ static func draw_auditor(g) -> void:
 	g.draw_set_transform(Vector2.ZERO)
 
 
+const GLASS = preload("res://assets/floors/glass.webp")
 const GARDEN = preload("res://assets/floors/garden.png")
 const BALL = preload("res://assets/floors/ball.png")
 
 static func draw_floor(g) -> void:
-	g.draw_texture(GARDEN if g.job == 1 else BALL, Vector2.ZERO)
+	if g.job != 0:
+		g.draw_texture(GARDEN if g.job == 1 else BALL, Vector2.ZERO)
+		return
+	g.draw_texture_rect(GLASS,Rect2(0,0,1024,584),false)
+	var time: float = g.elapsed
+	# Reflected pinpoints travel along the brass, below cones and actors.
+	for i in 3:
+		var radius: float = [157,142,65][i]
+		var angle := time * (0.13 if i != 1 else -0.09) + i * 2.1
+		for k in 8:
+			var head := angle - k * 0.029
+			g.draw_arc(Vector2(512,384),radius,head-0.029,head,3,Color(1,0.87,0.6,0.58-k*0.07),1.25,true)
+	# Glints stay fixed to leaded panes, never on a new landing point.
+	for x in [80,182,284,372,652,740,842,944]:
+		var shine := pow(maxf(0.0,cos(time*0.96+x*0.071)),12)
+		if shine < 0.02: continue
+		var c := Vector2(x,16)
+		var tint := Color(0.78,0.97,1,shine*0.86)
+		g.draw_line(c-Vector2(7,0),c+Vector2(7,0),tint,0.9,true)
+		g.draw_line(c-Vector2(0,6),c+Vector2(0,12),tint,1.1,true)

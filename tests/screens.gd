@@ -21,6 +21,11 @@ func run() -> void:
 		g.begin(false,1)
 		await settle()
 		await snap("floor%d" % j)
+		if j == 0:
+			var start: float = g.elapsed
+			g.elapsed += 4.0
+			await snap("glass-reflections")
+			g.elapsed = start
 		if j == 2:
 			g.p = Vector2(165,290)
 			g.facing = PI/2

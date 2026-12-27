@@ -867,7 +867,6 @@ func _physics_process(dt: float) -> void:
 const THIEF := preload("res://assets/cordelia/overhead.png")
 const THIEF_WALK := preload("res://assets/cordelia/overhead-walk.png")
 const THIEF_WALK2 := preload("res://assets/cordelia/overhead-walk2.png")
-const FLOOR_ART := preload("res://assets/glass-wing.svg")
 const INK := Color("0b141b")
 const PAPER := Color("eee8da")
 const GOLD := Color("e0b96a")
@@ -917,8 +916,7 @@ func _draw() -> void:
 	draw_message()
 
 func draw_room() -> void:
-	if job == 0: draw_texture_rect(FLOOR_ART, Rect2(0, 0, 1024, STRIP_Y), false)
-	else: Floors.draw_floor(self)
+	Floors.draw_floor(self)
 	draw_street()
 	Furniture.draw(self)
 	draw_jewels()
