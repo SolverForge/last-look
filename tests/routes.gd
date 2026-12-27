@@ -30,8 +30,8 @@ func play(path: Array) -> void:
 # Vector2 walks, Vector2i throws, float waits until a simulation time, int holds use.
 const PEARL = [Vector2(210,398),Vector2(213,203),6.0,Vector2i(33,246),6.42,Vector2(167,186),Vector2(166,133),50,Vector2(166,204),Vector2(210,395),Vector2(512,548)]
 const OPAL = [Vector2(810,460),Vector2(805,326),3.0,Vector2i(780,44),3.54,Vector2(803,251),Vector2(861,250),50,Vector2(805,250),Vector2(804,441),Vector2(512,548)]
-const STAR = [Vector2(215,494),Vector2(271,382),Vector2(266,194),6.0,Vector2i(40,264),6.25,Vector2(186,187),Vector2(186,124),50,Vector2(186,189),Vector2(262,220),Vector2(270,384),Vector2(213,492),Vector2(512,548)]
-const EYE = [Vector2(809,494),Vector2(753,382),Vector2(758,194),6.0,Vector2i(984,264),6.25,Vector2(838,187),Vector2(838,124),50,Vector2(838,189),Vector2(762,220),Vector2(754,384),Vector2(811,492),Vector2(512,548)]
+const STAR = [Vector2(215,494),Vector2(271,382),Vector2(266,194),6.0,Vector2i(105,264),6.25,Vector2(186,187),Vector2(186,124),50,Vector2(186,189),Vector2(262,220),Vector2(270,384),Vector2(213,492),Vector2(512,548)]
+const EYE = [Vector2(809,494),Vector2(753,382),Vector2(758,194),6.0,Vector2i(919,264),6.25,Vector2(838,187),Vector2(838,124),50,Vector2(838,189),Vector2(762,220),Vector2(754,384),Vector2(811,492),Vector2(512,548)]
 
 func pair(first: Array, second: Array) -> Array:
 	var more := second.duplicate()

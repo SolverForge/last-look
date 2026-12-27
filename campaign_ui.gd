@@ -334,13 +334,7 @@ static func _arrest_y(g) -> int:
 	return 36 if g.p.y > 288 else 332
 
 static func _caught(g) -> void:
-	if g.job == 0: g.draw_texture_rect(g.FLOOR_ART, Rect2(0, 0, 1024, g.STRIP_Y), false)
-	else: g.Floors.draw_floor(g)
-	for r in g.CASES: g.draw_rect(r, SILVER, false, 2)
-	g.draw_jewels()
-	if g.job > 0: g.Floors.draw_bird(g)
-	g.draw_cones()
-	for i in g.WALLS.size(): g.draw_wall(g.WALLS[i], g.job == 0 and i == g.WALLS.size() - 1)
+	g.draw_room()
 	g.draw_rect(Rect2(0, 0, 1024, 576), Color(INK, 0.48))
 	var observer: int = ["Gold watch", "Blue watch", "The Auditor" if g.job == 2 else "Rose watch"].find(g.cause.get_slice(" · ", 0))
 	var origin: Vector2 = g.p
@@ -348,9 +342,7 @@ static func _caught(g) -> void:
 	elif g.cause.begins_with("Clockwork"): origin = g.Floors.pivot(g.job)
 	g.draw_line(origin, g.p, GOLD, 2, true)
 	for p in [origin, g.p]: g.draw_arc(p, 22, 0, TAU, 48, GOLD, 1.7, true)
-	g.draw_guards()
-	if g.job == 2: g.Floors.draw_auditor(g)
-	g.draw_cordelia()
+	g.Furniture.draw_actors(g)
 	var y := _arrest_y(g)
 	var panel := Rect2(136, y, 752, 208)
 	g.draw_rect(panel, INK)

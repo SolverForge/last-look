@@ -181,5 +181,3 @@ const BALL = preload("res://assets/floors/ball.png")
 
 static func draw_floor(g) -> void:
 	g.draw_texture(GARDEN if g.job == 1 else BALL, Vector2.ZERO)
-	for c: Rect2 in g.CASES:
-		g.draw_rect(c.grow(2),Color("a4e7e9"),false,1,true)

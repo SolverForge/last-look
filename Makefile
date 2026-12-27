@@ -102,7 +102,7 @@ godot-templates: godot-editor
 game: build
 	@printf "$(CYAN)$(ARROW) $(BOLD)Engine checks...$(RESET)\n"
 	@"$(GODOT_BIN)" --headless --editor --quit --path .
-	@for suite in shutdown book heist campaign routes; do \
+	@for suite in shutdown book furnishing heist campaign routes; do \
 		"$(GODOT_BIN)" --headless --audio-driver Dummy --path . --script tests/$$suite.gd || exit 1; \
 	done
 

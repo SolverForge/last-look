@@ -200,7 +200,7 @@ func emerald_run(with_coin: bool) -> String:
 				sent = true
 		check(sent, "the watch sends someone to the coin")
 		await go(Vector2(189, 275))
-		check(g.throw_coin(Vector2(60, 170)), "the second throw keeps him hunting west")
+		check(g.throw_coin(Vector2(66, 175)), "the second throw keeps him hunting west")
 		land()
 		await settle()
 	for wp in [Vector2(189, 275), Vector2(120, 282)]:

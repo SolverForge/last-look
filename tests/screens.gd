@@ -21,6 +21,13 @@ func run() -> void:
 		g.begin(false,1)
 		await settle()
 		await snap("floor%d" % j)
+		if j == 2:
+			g.p = Vector2(165,290)
+			g.facing = PI/2
+			await snap("behind-sofa")
+			g.p = Vector2(165,340)
+			g.facing = -PI/2
+			await snap("before-sofa")
 		g.key(KEY_ESCAPE)
 		g.choose(3)
 	g.screen("records")

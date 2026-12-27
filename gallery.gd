@@ -5,6 +5,9 @@ extends Node2D
 # ---------------------------------------------------------------- floor plan
 const STRIP_Y := 584.0
 const FLOOR := Rect2(20, 16, 984, 554)
+const Furniture = preload("res://furniture.gd")
+var fittings: Array = []
+var blocked: Array[Rect2] = []
 const Floors = preload("res://levels.gd")
 const CampaignUI = preload("res://campaign_ui.gd")
 var book := preload("res://book.gd").new()
@@ -143,8 +146,7 @@ var route_index := [0,0,0]
 # Segment versus the interior of a body-expanded solid (slab intersection).
 func walk_clear(a: Vector2,b: Vector2) -> bool:
 	if not legal(a) or not legal(b): return false
-	for solid: Rect2 in WALLS + CASES:
-		var box := solid.grow(BODY_RADIUS)
+	for box: Rect2 in blocked:
 		var enter := 0.0
 		var leave := 1.0
 		for k in 2:
@@ -322,6 +324,7 @@ func setup(o: Dictionary) -> void:
 	watch = NightWatch.new()
 	if loaded_job != job:
 		Floors.load_floor(self, job)
+		Furniture.furnish(self)
 		loaded_job = job
 		walk_graph.clear()
 		build_walk_graph()
@@ -484,6 +487,8 @@ func throw_problem(at: Vector2) -> String:
 		return "Too far to throw."
 	if ray_len(p, p.direction_to(at), d) + 1.0 < d:
 		return "A wall is in the way."
+	if not legal(at):
+		return "Aim for clear floor."
 	return ""
 
 
@@ -493,7 +498,7 @@ func throw_coin(at: Vector2) -> bool:
 		return false
 	coins -= 1
 	var flight := clampf(p.distance_to(at) / 900.0, 0.15, 0.35)
-	coin_anim = {"from": p, "dir": p.direction_to(at), "dist": p.distance_to(at), "t": 0.0, "land": flight}
+	coin_anim = {"from": p, "to": at, "t": 0.0, "land": flight}
 	chirp(1350, 0.12)
 	return true
 
@@ -505,13 +510,7 @@ func fly_coin(dt: float) -> void:
 	coin_anim["t"] += dt
 	if coin_anim["t"] < coin_anim["land"]:
 		return
-	var dir: Vector2 = coin_anim["dir"]
-	var d: float = ray_len(coin_anim["from"], dir, coin_anim["dist"])
-	var at: Vector2 = coin_anim["from"] + dir * d
-	var back := 0
-	while not legal(at) and back < 30:
-		at = at.move_toward(coin_anim["from"], 8.0)
-		back += 1
+	var at: Vector2 = coin_anim["to"]
 	var slot := nearest_open_slot()
 	if slot >= noises.size():
 		noises.resize(slot + 1)
@@ -539,8 +538,8 @@ func fly_coin(dt: float) -> void:
 func legal(v: Vector2) -> bool:
 	if not FLOOR.grow(-BODY_RADIUS).has_point(v):
 		return false
-	for r in WALLS + CASES:
-		if r.grow(BODY_RADIUS).has_point(v):
+	for rect in blocked:
+		if rect.has_point(v):
 			return false
 	return true
 
@@ -625,15 +624,17 @@ func step(dt: float, d: Vector2, interact: bool) -> void:
 	if moving:
 		d = d.normalized()
 		facing = d.angle()
-		gait += dt * 12.0
-		var x := p + Vector2(d.x, 0) * SPEED * dt * (0.8 if stealth else 1.15)
-		if legal(x):
-			p = x
-		var y := p + Vector2(0, d.y) * SPEED * dt * (0.8 if stealth else 1.15)
-		if legal(y):
-			p = y
+		var delta := d * SPEED * dt * (0.8 if stealth else 1.15)
+		var steps := maxi(1, ceili(delta.length()/4.0))
+		for i in steps:
+			var x := p + Vector2(delta.x/steps,0)
+			if legal(x): p = x
+			var y := p + Vector2(0,delta.y/steps)
+			if legal(y): p = y
 	var travelled := before.distance_to(p)
-	if travelled > 0.001:
+	moving = travelled > 0.001
+	if moving:
+		gait += dt * 12.0
 		stride_left -= travelled
 		if stride_left <= 0:
 			footfall()
@@ -903,34 +904,24 @@ func _draw() -> void:
 	if status == "sound" and return_to == "title":
 		draw_menu()
 		return
-	if job == 0: draw_texture_rect(FLOOR_ART, Rect2(0, 0, 1024, STRIP_Y), false)
-	else: Floors.draw_floor(self)
-	draw_street()
-	for c in CASES:
-		draw_rect(c.grow(3), Color(0, 0, 0, 0.25))
-		draw_rect(c, Color("384341"))
-		draw_rect(c.grow(-3),Color("34232c"))
-		var pin: Vector2 = c.get_center()-Vector2(12,0)
-		for j in 3:
-			var at := pin+Vector2(j*12,0)
-			draw_arc(at,4.2,0,TAU,16,GOLD,1.4,true)
-			draw_circle(at+Vector2.UP*3,2,Color("c3ded5"),true,-1,true)
-		draw_colored_polygon(PackedVector2Array([c.position+Vector2(3,2),c.position+Vector2(24,2),c.position+Vector2(10,24),c.position+Vector2(3,24)]),Color(0.8,0.98,1.0,0.17))
-		draw_rect(c, Color(0.85, 0.96, 1.0, 0.7), false, 1.5)
-	draw_jewels()
-	if job > 0: Floors.draw_bird(self)
-	draw_cones()
-	draw_noises()
-	for i in WALLS.size():
-		draw_wall(WALLS[i], job == 0 and i == WALLS.size() - 1)
-	draw_guards()
-	if job == 2: Floors.draw_auditor(self)
-	draw_cordelia()
+	draw_room()
+	Furniture.draw_actors(self)
+	draw_interaction()
 	draw_coin()
 	draw_aim()
 	if status == "play": draw_inventory()
 	else: draw_menu()
 	draw_message()
+
+func draw_room() -> void:
+	if job == 0: draw_texture_rect(FLOOR_ART, Rect2(0, 0, 1024, STRIP_Y), false)
+	else: Floors.draw_floor(self)
+	draw_street()
+	Furniture.draw(self)
+	draw_jewels()
+	if job > 0: Floors.draw_bird(self)
+	draw_cones()
+	draw_noises()
 
 func draw_message() -> void:
 	if book.save_failed:
@@ -951,41 +942,21 @@ func draw_street() -> void:
 	centered(Vector2(512, 574), "EXIT", 11, Color("7fd0b8"))
 
 
-func draw_wall(r: Rect2, sculpture: bool) -> void:
-	if sculpture:
-		var c := r.get_center()
-		draw_rect(r.grow(4), Color(0, 0, 0, 0.3))
-		draw_rect(r, Color("39463f"))
-		draw_rect(r, GOLD.darkened(0.3), false, 2)
-		draw_circle(c, 22, Color("6b5434"))
-		draw_circle(c + Vector2(-4, -4), 15, Color("9a7a48"))
-		draw_circle(c + Vector2(-7, -8), 6, Color("c9a467"))
-		return
-	draw_rect(Rect2(r.position + Vector2(3, 5), r.size), Color(0, 0, 0, 0.35))
-	draw_rect(r, Color("26343a"))
-	draw_rect(Rect2(r.position, Vector2(r.size.x, 3)), Color("4d6168"))
-	draw_rect(r, Color("13201f"), false, 1)
-
-
-func draw_jewels() -> void:
+func draw_jewels(only := Vector2.INF) -> void:
 	for j in 2:
 		var c: Vector2 = JEWELS[j]
-		draw_circle(c, 22, Color(0, 0, 0, 0.25))
-		draw_circle(c, 18, Color("2c3b3d"))
-		draw_arc(c, 18, 0, TAU, 32, GOLD.darkened(0.2), 2, true)
+		if only != Vector2.INF and only != c: continue
 		if taken[j]:
 			draw_circle(c, 12, Color("15181e"), true, -1, true)
 			draw_arc(c, 12, .15, PI-.15, 20, Color("68515a"), 1.5, true)
 			continue
 		var glow := 0.55 + 0.25 * sin(elapsed * 3 + j)
 		draw_circle(c, 30, Color(JEWEL_COLORS[j], 0.12 * glow))
-		var gem := PackedVector2Array([c + Vector2(-9, -2), c + Vector2(-4, -9), c + Vector2(4, -9), c + Vector2(9, -2), c + Vector2(0, 10)])
-		draw_colored_polygon(gem, JEWEL_COLORS[j])
-		draw_polyline(PackedVector2Array([gem[0], gem[1], gem[2], gem[3], gem[4], gem[0]]), Color(1, 1, 1, 0.8), 1, true)
-		draw_line(gem[1], gem[4], Color(1, 1, 1, 0.6), 1, true)
+		CampaignUI._gem(self,c,job*2+j,11,true)
+		var tip := c + Vector2(4,-8)
 		var flash := pow(maxf(0.0,sin(elapsed*1.6+j*2)),14)
 		for axis in [Vector2.RIGHT, Vector2.DOWN]:
-			draw_line(gem[2]-axis*6*flash,gem[2]+axis*6*flash,Color(PAPER,flash),1.2,true)
+			draw_line(tip-axis*6*flash,tip+axis*6*flash,Color(PAPER,flash),1.2,true)
 
 
 func cone(i: int) -> PackedVector2Array:
@@ -1030,8 +1001,9 @@ func draw_coin() -> void:
 	if coin_anim.is_empty():
 		return
 	var k: float = coin_anim["t"] / coin_anim["land"]
-	var at: Vector2 = coin_anim["from"] + coin_anim["dir"] * coin_anim["dist"] * k + Vector2.UP * sin(PI*k) * minf(30.0,coin_anim["dist"]*0.1)
-	var shadow: Vector2 = coin_anim["from"] + coin_anim["dir"] * coin_anim["dist"] * k
+	var start: Vector2 = coin_anim["from"]
+	var shadow := start.lerp(coin_anim["to"], k)
+	var at := shadow + Vector2.UP * sin(PI*k) * minf(30.0,start.distance_to(coin_anim["to"])*0.1)
 	draw_circle(shadow, 5, Color(0,0,0,0.42), true, -1, true)
 	draw_circle(at, 5, GOLD)
 	draw_circle(at + Vector2(1, 1), 2, Color("8a6d33"))
@@ -1039,29 +1011,26 @@ func draw_coin() -> void:
 
 ## The watch, drawn: dark coats, caps, and a rifle held across. Vector
 ## shapes stay sharp at any window size, unlike the 33x43 pack sprite.
-func draw_guards() -> void:
-	for i in 3:
-		var g: Vector2 = guards[i]
-		draw_circle(g + Vector2(2, 4), 15.0, Color(0, 0, 0, 0.3))
-		draw_set_transform(g, angles[i], Vector2(1.0, 0.82))
-		draw_circle(Vector2.ZERO, 13.0, Color("222e38")) # coat
-		draw_circle(Vector2.ZERO, 13.0, Color(GUARD_COLORS[i], 0.14))
-		draw_circle(Vector2(-3, 9), 5.0, Color("1a242c")) # left shoulder
-		draw_circle(Vector2(-3, -9), 5.0, Color("1a242c")) # right shoulder
-		draw_set_transform(Vector2.ZERO)
-		# The rifle, held across at an angle to his facing.
-		var side := Vector2.from_angle(angles[i] + PI / 2)
-		var front := Vector2.from_angle(angles[i])
-		draw_line(g + side * 5 + front * 6, g + side * 2 + front * 22, Color("101820"), 4.0, true)
-		draw_line(g + side * 5 + front * 6, g + side * 2 + front * 13, Color("2a3640"), 6.0, true)
-		# Head and cap.
-		draw_circle(g, 7.0, Color("3a4650"))
-		draw_circle(g + front * 2.0, 6.0, Color("2b353d"))
-		draw_line(g + front * 2 + side * 6, g + front * 2 - side * 6, Color("141d23"), 2.5, true)
-		draw_circle(g - front * 6, 2.4, GUARD_COLORS[i], true, -1.0, true)
-		if glance[i] > 0:
-			var az := g.direction_to(heard_at[i]).angle()
-			draw_arc(g,19+(0.8-glance[i])*5,az-0.44,az+0.44,12,Color(GOLD,glance[i]),2,true)
+func draw_guard(i: int) -> void:
+	var g: Vector2 = guards[i]
+	draw_circle(g + Vector2(2, 4), 15.0, Color(0, 0, 0, 0.3))
+	draw_set_transform(g, angles[i], Vector2(1.0, 0.82))
+	draw_circle(Vector2.ZERO, 13.0, Color("222e38")) # coat
+	draw_circle(Vector2.ZERO, 13.0, Color(GUARD_COLORS[i], 0.14))
+	draw_circle(Vector2(-3, 9), 5.0, Color("1a242c")) # left shoulder
+	draw_circle(Vector2(-3, -9), 5.0, Color("1a242c")) # right shoulder
+	draw_set_transform(Vector2.ZERO)
+	var side := Vector2.from_angle(angles[i] + PI / 2)
+	var front := Vector2.from_angle(angles[i])
+	draw_line(g + side * 5 + front * 6, g + side * 2 + front * 22, Color("101820"), 4.0, true)
+	draw_line(g + side * 5 + front * 6, g + side * 2 + front * 13, Color("2a3640"), 6.0, true)
+	draw_circle(g, 7.0, Color("3a4650"))
+	draw_circle(g + front * 2.0, 6.0, Color("2b353d"))
+	draw_line(g + front * 2 + side * 6, g + front * 2 - side * 6, Color("141d23"), 2.5, true)
+	draw_circle(g - front * 6, 2.4, GUARD_COLORS[i], true, -1.0, true)
+	if glance[i] > 0:
+		var az := g.direction_to(heard_at[i]).angle()
+		draw_arc(g,19+(0.8-glance[i])*5,az-0.44,az+0.44,12,Color(GOLD,glance[i]),2,true)
 
 
 func walk_frame() -> Texture2D:
@@ -1088,6 +1057,8 @@ func draw_cordelia() -> void:
 	draw_set_transform(p - Vector2(0, bob), facing + lean, Vector2(reach, 1.0))
 	draw_texture_rect(frame, Rect2(-25, -25, 50, 50), false,Color(0.78,0.93,1,0.78) if stealth else Color.WHITE)
 	draw_set_transform(Vector2.ZERO)
+
+func draw_interaction() -> void:
 	if veil_flash > 0:
 		draw_arc(p,18+(0.45-veil_flash)*50,0,TAU,48,Color(OK_GREEN if stealth else GOLD,veil_flash*2),1.8,true)
 	var worst := maxf(bird_exposure, exposed.max())
