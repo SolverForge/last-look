@@ -20,6 +20,7 @@ func fresh(o: Dictionary) -> void:
 	if g:
 		g.queue_free()
 	g = load("res://gallery.tscn").instantiate()
+	g.profile_path = "user://heist-test-%d.cfg" % OS.get_process_id()
 	root.add_child(g)
 	g.set_physics_process(false)
 	g.setup(o)

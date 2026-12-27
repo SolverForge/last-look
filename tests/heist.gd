@@ -33,13 +33,17 @@ func walk_frame_toggles() -> void:
 	check(g.walk_frame() == g.THIEF,"standing always shows the standing frame")
 
 func selector_routes_the_purse() -> void:
-	# The difficulty selector routes: title -> difficulty -> picked purse -> play.
+	# The difficulty selector routes: title -> jobs -> difficulty -> picked purse -> play.
 	g.screen("title")
+	g.choose(0)
+	check(g.status == "jobs", "job selection precedes funding")
 	g.choose(0)
 	check(g.status == "difficulty","start heist opens the runway picker")
 	g.choose(2)
-	check(g.status == "play" and g.purse == 5,"bootstrapped purse reaches the floor")
+	check(g.status == "play" and g.purse == 5 and g.stealth,"bootstrapped purse reaches the floor")
 	g.screen("title")
+	g.choose(0)
+	check(g.status == "jobs", "job selection precedes funding")
 	g.choose(0)
 	g.choose(0)
 	check(g.purse == 10 and g.status == "play","venture funded purse reaches the floor")

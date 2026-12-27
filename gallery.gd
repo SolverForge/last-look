@@ -5,19 +5,33 @@ extends Node2D
 # ---------------------------------------------------------------- floor plan
 const STRIP_Y := 584.0
 const FLOOR := Rect2(20, 16, 984, 554)
-const WALLS := [ # block movement and sight
-	Rect2(404, 16, 14, 134), Rect2(606, 16, 14, 134), Rect2(404, 136, 86, 14), Rect2(534, 136, 86, 14),
-	Rect2(20, 150, 176, 14), Rect2(20, 406, 176, 14), Rect2(182, 150, 14, 103), Rect2(182, 297, 14, 123),
-	Rect2(290, 250, 90, 12), Rect2(644, 250, 90, 12),
-	Rect2(462, 352, 100, 64),
-]
-const CASES := [Rect2(340, 440, 60, 26), Rect2(624, 440, 60, 26)] # glass: block movement only
-const START := Vector2(512, 548)
-const STREET := Vector2(512, 562)
-const JEWELS := [Vector2(92, 282), Vector2(512, 70)]
-const JEWEL_NAMES := ["Emerald", "Last Look diamond"]
+const Floors = preload("res://levels.gd")
+const CampaignUI = preload("res://campaign_ui.gd")
+var book := preload("res://book.gd").new()
+var profile_path := "user://campaign.cfg"
+var job := 0
+var loaded_job := -1
+var screen_age := 0.0
+var cause := ""
+var report := {}
+var ranked := false
+var ticks := 0
+var calls := 0
+var unseen := 0.0
+var warned := false
+var bird_exposure := 0.0
+var notice := ""
+var notice_time := 0.0
+var WALLS: Array
+var CASES: Array
+var START: Vector2
+var STREET: Vector2
+var JEWELS: Array
+var JEWEL_NAMES: Array
+var JEWEL_COLORS: Array
+
 const JEWEL_VALUES := [2, 5]
-const JEWEL_COLORS := [Color("4fd18b"), Color("cfe9ff")]
+
 
 # ---------------------------------------------------------------- the watch
 # Checkpoints. 0..8 belong to rooms; 9..11 are noise slots SolverForge may be sent to.
@@ -34,11 +48,12 @@ const POSTS := 9
 const NOISES := 3
 const TARGETS := POSTS + NOISES
 const FORBIDDEN := 1000000000
-const POST_POS := [Vector2(512, 143), Vector2(512, 70), Vector2(189, 275), Vector2(92, 282),
-	Vector2(512, 500), Vector2(862, 214), Vector2(300, 214), Vector2(352, 384), Vector2(672, 384)]
-const POST_NAMES := ["Vault door", "Vault", "Emerald door", "Emerald", "Hall south", "Hall east", "Hall west", "Rotunda west", "Rotunda east"]
+var POST_POS: Array
+var POST_NAMES: Array
+
 const ROOM_OF := [0, 0, 1, 1, 2, 2, 2, 3, 3]
-const ROOM_NAMES := ["the Vault", "the Emerald room", "the main hall", "the rotunda"]
+var ROOM_NAMES: Array
+
 const WEIGHT := [14, 11, 2, 2]
 const ALERT_WEIGHT := 8 # a room with bagged evidence holds the watch
 const STALE_CAP := 5
@@ -48,7 +63,7 @@ const EARSHOT := 520.0
 const COIN_PAYS := [60, 40, 20]
 const NOISE_LIFE := 3 # beats a coin stays audible
 const GUARD_COLORS := [Color("f2c14e"), Color("7fd6e8"), Color("e58f8f")]
-const GUARD_STARTS := [VAULT_DOOR, EMERALD_DOOR, ROT_E]
+var GUARD_STARTS: Array
 const BEAT := 3.0
 const TURN := 0.4
 const SIGHT := 130.0
@@ -61,7 +76,7 @@ const LIFT := 0.8
 
 var watch := NightWatch.new()
 var status := "title" # title, play, pause, caught, escaped
-var p := START
+var p := Vector2.ZERO
 var facing := -PI / 2
 var gait := 0.0
 var moving := false
@@ -258,16 +273,7 @@ func room_of(t: int) -> int:
 
 
 func in_room(v: Vector2, room: int) -> bool:
-	match room:
-		0:
-			return Rect2(418, 16, 188, 150).has_point(v)
-		1:
-			return Rect2(20, 150, 176, 256).has_point(v)
-		3:
-			return Vector2(512, 384).distance_to(v) < 170.0
-		_:
-			return false
-
+	return Floors.in_room(job, v, room)
 
 func nearest_open_slot() -> int:
 	for k in NOISES:
@@ -305,8 +311,7 @@ func _ready() -> void:
 		add_child(player)
 		music.append(player)
 	music[0].play()
-	build_walk_graph()
-	build_hop_matrix()
+	book.load_profile(profile_path)
 	if cfg.load("user://record.cfg") == OK:
 		best = int(cfg.get_value("record", "haul", 0))
 		best_time = float(cfg.get_value("record", "seconds", 0.0))
@@ -318,6 +323,23 @@ func _ready() -> void:
 ## Reset the gallery. `o` may override: pos, coins, stale, clock, hint.
 func setup(o: Dictionary) -> void:
 	watch = NightWatch.new()
+	if loaded_job != job:
+		Floors.load_floor(self, job)
+		loaded_job = job
+		walk_graph.clear()
+		build_walk_graph()
+	build_hop_matrix()
+	ticks = 0
+	calls = 0
+	unseen = 0.0
+	warned = false
+	bird_exposure = 0.0
+	cause = ""
+	report = {}
+	notice_time = 0.0
+	aim = Vector2.ZERO
+	smug = 0.0
+	moving = false
 	p = o.get("pos", START)
 	facing = -PI / 2
 	stale = o.get("stale", [0, 0, 5, 4]).duplicate()
@@ -353,18 +375,7 @@ func setup(o: Dictionary) -> void:
 
 
 func face_of(t: int) -> float:
-	if t >= POSTS:
-		return (Vector2(512, 384) - target_pos(t)).angle()
-	match t:
-		VAULT_DOOR, VAULT_IN:
-			return PI / 2
-		EMERALD_DOOR:
-			return PI
-		EMERALD_IN:
-			return 0.0
-		_:
-			return (Vector2(512, 400) - POST_POS[t]).angle()
-
+	return Floors.face(self, t)
 
 func target_pos(t: int) -> Vector2:
 	return POST_POS[t] if t < POSTS else noises[t - POSTS]["pos"]
@@ -389,7 +400,9 @@ func situation_arrays() -> Array:
 				var cost: int = noises[tt - POSTS]["walk"][g]
 				walk1.append(cost)
 				var base: int = COIN_PAYS[noises[tt - POSTS]["age"]]
-				noise_pay.append(0 if cost >= FORBIDDEN else (base / 2 if suspicion else base))
+				if suspicion: base = base >> 1
+				if job == 2 and g == 2: base += base >> 1
+				noise_pay.append(0 if cost >= FORBIDDEN else base)
 			else:
 				walk1.append(FORBIDDEN)
 				noise_pay.append(0)
@@ -421,6 +434,8 @@ func poll() -> void:
 				# A guard who bagged a coin holds his search until the sound's
 				# beat runs out; the solver plans around him, not over him.
 				var hold: bool = ends[gi] >= POSTS and ends[gi] - POSTS < noises.size() and noises[ends[gi] - POSTS] != null and noises[ends[gi] - POSTS].get("found", false) and noises[ends[gi] - POSTS]["age"] < NOISE_LIFE
+				if job == 2 and gi == 2 and r[gi] >= POSTS and ends[gi] != r[gi] and not hold:
+					chirp(260, 0.055)
 				ends[gi] = r[gi] if not hold else ends[gi]
 	if not in_flight and pending_serial != serial:
 		request()
@@ -564,6 +579,7 @@ func bag_evidence(i: int) -> void:
 	noises[k]["found"] = true
 	noises[k]["age"] = NOISE_LIFE # bagged: it stops calling anyone
 	alerted[noises[k]["room"]] = true
+	if not suspicion: flash("Word’s out. Coins count half.")
 	suspicion = true
 	glance[i] = 0.9
 	chirp(540, 0.07)
@@ -599,7 +615,9 @@ func step(dt: float, d: Vector2, interact: bool) -> void:
 	fly_coin(dt)
 	if status != "play":
 		return
+	ticks += 1
 	elapsed += dt
+	if job > 0 and fmod(elapsed + 0.12, BEAT) < dt: chirp(1180, 0.035)
 	if clock_running:
 		t += dt
 		if t >= BEAT:
@@ -629,9 +647,24 @@ func step(dt: float, d: Vector2, interact: bool) -> void:
 			glance[i] -= dt
 			angles[i] = lerp_angle(angles[i], guards[i].direction_to(heard_at[i]).angle(),0.55)
 		exposed[i] = exposed[i] + dt if sees(i, p) else 0.0
-		if exposed[i] >= EXPOSURE or guards[i].distance_to(p) < CONTACT:
+		var touch: bool = guards[i].distance_to(p) < CONTACT
+		if exposed[i] >= EXPOSURE or touch:
+			cause = ["Gold watch", "Blue watch", "The Auditor" if job == 2 else "Rose watch"][i]
+			cause += " · contact" if touch else " · spotted"
 			finish(false)
 			return
+	bird_exposure = bird_exposure + dt if job > 0 and Floors.bird_sees(self) else 0.0
+	if bird_exposure >= EXPOSURE:
+		cause = "Clockwork Peacock · spotted"
+		finish(false)
+		return
+	var sight := maxf(bird_exposure, exposed.max())
+	unseen = unseen + dt if sight == 0 else 0.0
+	if unseen >= 0.5: warned = false
+	if sight >= 0.15 and not warned:
+		warned = true
+		calls += 1
+		flash("Close call!", 0.75)
 	if interact and p.distance_to(STREET) < 30.0 and haul() > 0:
 		finish(true)
 		return
@@ -646,6 +679,7 @@ func step(dt: float, d: Vector2, interact: bool) -> void:
 		lift += dt
 		if lift >= LIFT:
 			taken[near] = true
+			flash(JEWEL_NAMES[near] + "  ·  E at the street to escape")
 			lift = 0.0
 			chirp(850, 0.13)
 
@@ -659,13 +693,21 @@ func haul() -> int:
 
 
 func finish(win: bool) -> void:
+	if status != "play": return
+	# Direct setup() sessions (route harnesses) have no ranked attempt either.
+	guided = not ranked
+	if ranked:
+		if win:
+			report = book.escape(int(taken[0]) + 2 * int(taken[1]), purse - coins, calls, ticks)
+		else:
+			book.capture()
+	ranked = false
 	screen("escaped" if win else "caught")
-	if win and (haul() > best or (haul() == best and elapsed < best_time)):
-		best = haul()
-		best_time = elapsed
-		save_settings()
 	chirp(720.0 if win else 120.0, 0.25)
 
+func flash(message: String, seconds := 2.2) -> void:
+	notice = message
+	notice_time = seconds
 
 func save_settings() -> void:
 	for i in 2: cfg.set_value("audio", str(i), volumes[i])
@@ -772,7 +814,9 @@ func key(k: int) -> void:
 		elif status == "sound" and selected < 2 and k in [KEY_LEFT,KEY_RIGHT]: adjust(selected, volumes[selected] + (0.1 if k == KEY_RIGHT else -0.1))
 		elif k in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE]: choose(selected)
 		elif k == KEY_ESCAPE and status == "pause": screen("play")
-		elif k == KEY_ESCAPE and status == "sound": screen(return_to)
+		elif k == KEY_ESCAPE and status != "title": choose(choices().size()-1)
+		elif k in [KEY_LEFT, KEY_RIGHT, KEY_A, KEY_D]:
+			selected = posmod(selected + (1 if k in [KEY_D, KEY_RIGHT] else -1), choices().size())
 		return
 	match k:
 		KEY_ESCAPE: screen("pause")
@@ -784,24 +828,39 @@ func key(k: int) -> void:
 		KEY_SPACE: throw_coin(aim)
 
 
+func _exit_tree() -> void:
+	for player in music + [audio, step_player]:
+		player.stop()
+		player.stream = null
+
 func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and ranked:
+		book.abandon()
+		ranked = false
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and status == "play":
 		screen("pause")
 
 
 func _physics_process(dt: float) -> void:
+	if status == "escaped" and not guided and screen_age < 1.5 and screen_age + dt >= 1.5:
+		chirp(145, 0.1)
+	screen_age += dt
+	notice_time = maxf(0, notice_time - dt)
 	queue_redraw()
 	title_t += dt
 	music_mix(dt)
 	mood_t = minf(1.0, mood_t + dt * 3.5)
 	smug = maxf(0.0, smug - dt)
 	mood_update()
-	if status != "play":
-		poll()
-		return
+	if status != "play": return
 	var d := Vector2(
 		int(Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT)) - int(Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT)),
 		int(Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN)) - int(Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP)))
+	var nudge := Vector2(int(Input.is_key_pressed(KEY_L)) - int(Input.is_key_pressed(KEY_J)),
+		int(Input.is_key_pressed(KEY_K)) - int(Input.is_key_pressed(KEY_I)))
+	if nudge != Vector2.ZERO:
+		if aim == Vector2.ZERO: aim = p
+		aim = (aim + nudge.normalized() * 210 * dt).clamp(FLOOR.position, FLOOR.end - Vector2.ONE)
 	step(dt, d, Input.is_key_pressed(KEY_E))
 
 # ---------------------------------------------------------------- drawing
@@ -841,10 +900,15 @@ func centered(at: Vector2, s: String, size: int, col: Color = PAPER) -> void:
 
 
 func _draw() -> void:
-	if status == "title" or (status == "sound" and return_to == "title"):
+	if status not in ["play", "pause", "sound"]:
+		CampaignUI.draw(self)
+		draw_message()
+		return
+	if status == "sound" and return_to == "title":
 		draw_menu()
 		return
-	draw_texture_rect(FLOOR_ART, Rect2(0, 0, 1024, STRIP_Y), false)
+	if job == 0: draw_texture_rect(FLOOR_ART, Rect2(0, 0, 1024, STRIP_Y), false)
+	else: Floors.draw_floor(self)
 	draw_street()
 	for c in CASES:
 		draw_rect(c.grow(3), Color(0, 0, 0, 0.25))
@@ -858,16 +922,25 @@ func _draw() -> void:
 		draw_colored_polygon(PackedVector2Array([c.position+Vector2(3,2),c.position+Vector2(24,2),c.position+Vector2(10,24),c.position+Vector2(3,24)]),Color(0.8,0.98,1.0,0.17))
 		draw_rect(c, Color(0.85, 0.96, 1.0, 0.7), false, 1.5)
 	draw_jewels()
+	if job > 0: Floors.draw_bird(self)
 	draw_cones()
 	draw_noises()
 	for i in WALLS.size():
-		draw_wall(WALLS[i], i == WALLS.size() - 1)
+		draw_wall(WALLS[i], job == 0 and i == WALLS.size() - 1)
 	draw_guards()
+	if job == 2: Floors.draw_auditor(self)
 	draw_cordelia()
 	draw_coin()
 	draw_aim()
 	if status == "play": draw_inventory()
 	else: draw_menu()
+	draw_message()
+
+func draw_message() -> void:
+	if book.save_failed:
+		centered(Vector2(512, 16), "Save failed · progress in memory only", 13, DANGER)
+	elif notice_time > 0:
+		centered(Vector2(512, 31), notice, 15, PAPER)
 
 
 func draw_street() -> void:
@@ -905,6 +978,8 @@ func draw_jewels() -> void:
 		draw_circle(c, 18, Color("2c3b3d"))
 		draw_arc(c, 18, 0, TAU, 32, GOLD.darkened(0.2), 2, true)
 		if taken[j]:
+			draw_circle(c, 12, Color("15181e"), true, -1, true)
+			draw_arc(c, 12, .15, PI-.15, 20, Color("68515a"), 1.5, true)
 			continue
 		var glow := 0.55 + 0.25 * sin(elapsed * 3 + j)
 		draw_circle(c, 30, Color(JEWEL_COLORS[j], 0.12 * glow))
@@ -960,6 +1035,8 @@ func draw_coin() -> void:
 		return
 	var k: float = coin_anim["t"] / coin_anim["land"]
 	var at: Vector2 = coin_anim["from"] + coin_anim["dir"] * coin_anim["dist"] * k + Vector2.UP * sin(PI*k) * minf(30.0,coin_anim["dist"]*0.1)
+	var shadow: Vector2 = coin_anim["from"] + coin_anim["dir"] * coin_anim["dist"] * k
+	draw_circle(shadow, 5, Color(0,0,0,0.42), true, -1, true)
 	draw_circle(at, 5, GOLD)
 	draw_circle(at + Vector2(1, 1), 2, Color("8a6d33"))
 
@@ -1017,7 +1094,7 @@ func draw_cordelia() -> void:
 	draw_set_transform(Vector2.ZERO)
 	if veil_flash > 0:
 		draw_arc(p,18+(0.45-veil_flash)*50,0,TAU,48,Color(OK_GREEN if stealth else GOLD,veil_flash*2),1.8,true)
-	var worst: float = exposed.max()
+	var worst := maxf(bird_exposure, exposed.max())
 	if worst > 0:
 		draw_arc(p, 24, -PI / 2, -PI / 2 + TAU * minf(1.0, worst / EXPOSURE), 32, DANGER, 4, true)
 	if lifting >= 0:
@@ -1058,22 +1135,36 @@ func draw_aim() -> void:
 
 func screen(next: String) -> void:
 	status = next
+	screen_age = 0.0
+	notice_time = 0.0
 	selected = 0
+	if next == "jobs":
+		selected = book.last_job()
+		for i in 3:
+			if book.mask(i) == 0:
+				selected = i
+				break
 	queue_redraw()
 
 func begin(practice: bool, pick := -1) -> void:
+	if ranked: book.abandon()
 	guided = practice
-	if practice:
-		purse = 10
-	elif pick >= 0:
-		level = pick
-		purse = int(DIFFICULTIES[pick].coins)
-	setup({"pos":Vector2(300,430)} if practice else {})
+	if practice: job = 0
+	if pick >= 0: level = pick
+	purse = 10 if practice else int(DIFFICULTIES[level].coins)
+	setup({"pos":Vector2(300,430)} if practice else {"stealth":true})
+	ranked = not practice
+	if ranked: book.start(job, level)
 	screen("play")
+	if job == 1: flash("Watch the feathers. Cross behind the sweep.", 3.5)
+	if job == 2: flash("The Auditor pays extra for loose change.", 3.5)
 
 func choices() -> Array:
 	match status:
-		"title": return ["Start heist", "Practice", "Sound", "Quit"]
+		"title": return ["Choose a Job", "Practice", "The Collection", "Records", "Sound", "Quit"]
+		"jobs": return ["The Glass Wing", "The Winter Garden", "The Founder’s Ball", "Back"]
+		"collection", "ending": return ["Jobs", "Main menu"]
+		"records": return ["Previous purse", "Next purse", "Back"]
 		"difficulty":
 			var rows := []
 			for d in DIFFICULTIES:
@@ -1083,47 +1174,54 @@ func choices() -> Array:
 		"sound": return ["Music", "Effects", "Back"]
 		"pause": return ["Resume", "Sound", "Restart", "Leave heist"]
 		"caught": return ["Retry", "Main menu"]
-		_: return ["Play again", "Main menu"]
+		_: return ["Practice" if guided else ("Next job" if job < 2 else "See collection"), "Retry", "Jobs"]
 
 func choose(idx: int) -> void:
-	var picked: String = choices()[idx]
-	match status:
-		"title":
-			match picked:
-				"Start heist":
-					screen("difficulty")
-					selected = level
-				"Practice": begin(true)
-				"Sound":
-					return_to = status
-					screen("sound")
-				"Quit": get_tree().quit()
-		"difficulty":
-			if idx < DIFFICULTIES.size():
-				begin(false, idx)
-			else:
-				screen("title")
-		"sound":
-			match picked:
-				"Music", "Effects": adjust(idx, fmod(volumes[idx]+0.25,1.25))
-				"Back": screen(return_to)
-		"pause":
-			match picked:
-				"Resume": screen("play")
-				"Sound":
-					return_to = status
-					screen("sound")
-				"Restart": begin(guided)
-				"Leave heist": screen("title")
-		"caught":
-			match picked:
-				"Retry": begin(guided)
-				"Main menu": screen("title")
+	if idx < 0 or idx >= choices().size(): return
+	if status == "escaped" and not guided and screen_age < 1.5:
+		screen_age = 1.5
+		chirp(145, 0.1)
+		return
+	match choices()[idx]:
+		"Choose a Job", "Jobs": screen("jobs")
+		"The Collection": screen("collection")
+		"See collection": screen("ending")
+		"Records": screen("records")
+		"Previous purse", "Next purse": level = posmod(level + (-1 if idx == 0 else 1), 3)
+		"Next job":
+			job += 1
+			screen("difficulty")
+			selected = level
+		"Practice": begin(true)
+		"Retry", "Restart": begin(guided)
+		"Resume": screen("play")
+		"Sound":
+			return_to = status
+			screen("sound")
+		"Music", "Effects": adjust(idx, fmod(volumes[idx]+0.25,1.25))
+		"Leave heist":
+			if ranked: book.abandon()
+			ranked = false
+			screen("jobs")
+		"Quit": get_tree().quit()
+		"Main menu": screen("title")
+		"Back":
+			match status:
+				"sound": screen(return_to)
+				"difficulty":
+					screen("jobs")
+					selected = job
+				_: screen("title")
 		_:
-			match picked:
-				"Play again": begin(false)
-				"Main menu": screen("title")
-
+			if status == "jobs":
+				if not book.open(idx):
+					flash("Escape %s with either jewel first." % choices()[idx-1])
+					chirp(120,0.12)
+					return
+				job = idx
+				screen("difficulty")
+				selected = level
+			elif status == "difficulty": begin(false, idx)
 
 func adjust(i: int, amount: float) -> void:
 	volumes[i] = clampf(amount,0,1)
@@ -1150,7 +1248,7 @@ func mood_update() -> void:
 	elif status == "caught":
 		next = "awe"
 	elif status == "play":
-		var worst: float = exposed.max()
+		var worst := maxf(bird_exposure, exposed.max())
 		var close := false
 		for i in 3:
 			if guards[i].distance_to(p) < 90.0:
@@ -1188,7 +1286,7 @@ func draw_avatar(c: Vector2,r: float) -> void:
 ## heist. They crossfade by screen; the pause ducks whichever one is on.
 func music_mix(dt: float) -> void:
 	var want := 0
-	if status == "play" or status == "pause" or (status == "sound" and return_to == "play"):
+	if status == "play" or status == "pause" or (status == "sound" and return_to == "pause"):
 		want = 1
 	var duck := 0.35 if status == "pause" else 1.0
 	for i in music.size():
@@ -1201,12 +1299,13 @@ func music_mix(dt: float) -> void:
 			music[i].stop()
 
 func menu_hit(at: Vector2) -> int:
+	if status not in ["pause", "sound"]: return CampaignUI.hit(self, at)
 	if at.x < 72 or at.x > 402: return -1
 	var i := floori((at.y-315)/40.0)
 	return i if i >= 0 and i < choices().size() else -1
 
 func draw_menu() -> void:
-	if status == "title" or (status == "sound" and return_to == "title"):
+	if status == "sound" and return_to == "title":
 		draw_texture_rect(VAULT_ART,Rect2(0,0,1024,576),false)
 		var shine := pow(maxf(0,sin(title_t*1.6)),9)
 		var tip := Vector2(751,249)
@@ -1214,17 +1313,8 @@ func draw_menu() -> void:
 			draw_line(tip-dir*14*shine,tip+dir*14*shine,Color(PAPER,shine),1.2,true)
 	else:
 		draw_rect(Rect2(0,0,1024,576),Color(0.018,0.042,0.055,0.82))
-	var heading: String = {"title":"LAST LOOK", "difficulty":"How much runway?", "pause":"Paused", "sound":"Sound", "caught":"Spotted", "escaped":"Clean getaway"}[status]
-	text(Vector2(76,260),heading,76,PAPER,false)
-	if status == "difficulty":
-		# The job brief under the list, with the face you bring to it.
-		text(Vector2(105,514), DIFFICULTIES[selected].lines[0], 14, PAPER, false)
-		text(Vector2(105,534), DIFFICULTIES[selected].lines[1], 14, MUTED, false)
-		# Centered on the brief block's optical center, a hand past its edge.
-		draw_portrait(Vector2(485,521), 30, DIFFICULTIES[selected].face)
-	if status in ["escaped","caught"]:
-		draw_portrait(Vector2(768,280),91,"relief" if status == "escaped" else "scrutiny")
-		text(Vector2(83,297),"%d / 7 jewels by value    ·    %d coins used    ·    %.1f s" % [haul(), purse-coins,elapsed],15,GOLD,false)
+	text(Vector2(76,260),"Paused" if status == "pause" else "Sound",76,PAPER,false)
+
 	var labels := choices()
 	for i in labels.size():
 		var y := 343+i*40
@@ -1240,7 +1330,9 @@ func draw_inventory() -> void:
 	var cpos := Vector2(86,39)
 	draw_circle(cpos,7,INK,true,-1,true)
 	draw_arc(cpos,6,0,TAU,32,GOLD,2,true)
+	if suspicion: draw_line(cpos + Vector2(-6,6), cpos + Vector2(6,-6), DANGER, 2, true)
 	text(cpos+Vector2(12,6),str(coins),19,PAPER)
+	if warned: draw_arc(Vector2(45,47),29,0,TAU,48,DANGER,2,true)
 	text(Vector2(78,64),"Sneaking" if stealth else "Running",12,OK_GREEN if stealth else GOLD)
 	for i in 2:
 		var c := Vector2(958 + i*18,38)
@@ -1248,6 +1340,10 @@ func draw_inventory() -> void:
 		draw_colored_polygon(shape,JEWEL_COLORS[i] if taken[i] else INK)
 		draw_polyline(shape+PackedVector2Array([shape[0]]),JEWEL_COLORS[i],1,true)
 	if guided: draw_practice()
+	elif lifting >= 0:
+		centered(p + Vector2(0,-37), "Hold E · " + JEWEL_NAMES[lifting], 13, PAPER)
+	elif haul() > 0 and p.distance_to(STREET) < 30:
+		centered(p + Vector2(0,-37), "E · Escape", 14, OK_GREEN)
 
 func draw_portrait(c: Vector2,r: float,face: String) -> void:
 	var shape := PackedVector2Array()
