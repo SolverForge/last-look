@@ -99,12 +99,9 @@ var clock_running := true
 var taken := [false, false]
 const PERIPHERAL := 100.0
 const DIFFICULTIES := [
-	{"name": "Venture Funded", "coins": 10, "face": "humor",
-	"lines": ["Ten coins. Burn rate is a rumor.", "Every guard gets an answer."]},
-	{"name": "Seed Round", "coins": 7, "face": "scrutiny",
-	"lines": ["Seven coins. Runway is real now.", "Every throw has to show traction."]},
-	{"name": "Bootstrapped", "coins": 5, "face": "resolve",
-	"lines": ["Five coins. Profitable by midnight.", "The watch is fully staffed; your margins are not."]},
+	{"name": "Venture Funded", "coins": 10, "face": "humor"},
+	{"name": "Seed Round", "coins": 7, "face": "scrutiny"},
+	{"name": "Bootstrapped", "coins": 5, "face": "resolve"},
 ]
 var level := 1 # Seed Round, unless you pick otherwise on the title
 var purse := 7
@@ -579,7 +576,7 @@ func bag_evidence(i: int) -> void:
 	noises[k]["found"] = true
 	noises[k]["age"] = NOISE_LIFE # bagged: it stops calling anyone
 	alerted[noises[k]["room"]] = true
-	if not suspicion: flash("Word’s out. Coins count half.")
+	if not suspicion: flash("Coin value halved")
 	suspicion = true
 	glance[i] = 0.9
 	chirp(540, 0.07)
@@ -679,7 +676,6 @@ func step(dt: float, d: Vector2, interact: bool) -> void:
 		lift += dt
 		if lift >= LIFT:
 			taken[near] = true
-			flash(JEWEL_NAMES[near] + "  ·  E at the street to escape")
 			lift = 0.0
 			chirp(850, 0.13)
 
@@ -1156,8 +1152,6 @@ func begin(practice: bool, pick := -1) -> void:
 	ranked = not practice
 	if ranked: book.start(job, level)
 	screen("play")
-	if job == 1: flash("Watch the feathers. Cross behind the sweep.", 3.5)
-	if job == 2: flash("The Auditor pays extra for loose change.", 3.5)
 
 func choices() -> Array:
 	match status:
@@ -1215,7 +1209,7 @@ func choose(idx: int) -> void:
 		_:
 			if status == "jobs":
 				if not book.open(idx):
-					flash("Escape %s with either jewel first." % choices()[idx-1])
+					flash("Clear %s first." % choices()[idx-1])
 					chirp(120,0.12)
 					return
 				job = idx
@@ -1340,10 +1334,7 @@ func draw_inventory() -> void:
 		draw_colored_polygon(shape,JEWEL_COLORS[i] if taken[i] else INK)
 		draw_polyline(shape+PackedVector2Array([shape[0]]),JEWEL_COLORS[i],1,true)
 	if guided: draw_practice()
-	elif lifting >= 0:
-		centered(p + Vector2(0,-37), "Hold E · " + JEWEL_NAMES[lifting], 13, PAPER)
-	elif haul() > 0 and p.distance_to(STREET) < 30:
-		centered(p + Vector2(0,-37), "E · Escape", 14, OK_GREEN)
+
 
 func draw_portrait(c: Vector2,r: float,face: String) -> void:
 	var shape := PackedVector2Array()

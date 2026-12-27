@@ -122,7 +122,6 @@ static func draw(g) -> void:
 		"escaped":
 			_edition(g)
 			if not g.guided and g.screen_age < 1.5:
-				_label(g, 512, 524, "Enter or click to finish the tally", 17, GOLD)
 				return
 	for i in range(start, labels.size()):
 		_button(g, _row(g, i, labels.size()), labels[i], i == g.selected)
@@ -139,12 +138,9 @@ static func _title(g) -> void:
 	_rule(g, 269, 174, 178, GOLD)
 	_cameo(g, Vector2(722, 250), 147, ["humor", "scrutiny", "awe", "resolve", "relief", "scrutiny"][g.selected])
 	_label(g, 722, 469, "C O R D E L I A", 19, GOLD)
-	_label(g, 722, 496, "The Founder has six stolen jewels.", 17)
-	_label(g, 722, 519, "She has the receipts.", 17)
-	_label(g, 269, 518, "Arrows to choose    ·    Enter or click", 15, SILVER)
 
 static func _difficulty(g) -> void:
-	_heading(g, "How much runway?", "%s    /    Par %d s    /    Escape with either jewel" % [JOBS[g.job], g.book.par(g.job)])
+	_heading(g, "Difficulty", JOBS[g.job])
 	for i in 3:
 		var d: Dictionary = g.DIFFICULTIES[i]
 		var r := _row(g, i, 4)
@@ -158,8 +154,7 @@ static func _difficulty(g) -> void:
 		g.text(c - Vector2(106, -8), d.name, 24, fg, false)
 		g.text(c + Vector2(142, 6), "coins", 15, fg, false)
 	var choice: Dictionary = g.DIFFICULTIES[g.selected if g.selected < 3 else g.level]
-	_cameo(g, Vector2(748, 252), 109, choice.face)
-	for i in 2: _label(g, 748, 433 + i * 24, choice.lines[i], 17, GOLD if i == 0 else IVORY, 426)
+	_cameo(g, Vector2(748, 293), 133, choice.face)
 
 static func _gem(g, p: Vector2, id: int, r: float, filled: bool) -> void:
 	var hue: Color = HUES[id]
@@ -240,7 +235,7 @@ static func _poster(g, p: Vector2, j: int) -> void:
 			_gem(g, p + Vector2(0, 65), 5, 14, true)
 
 static func _jobs(g) -> void:
-	_heading(g, "Choose a Job", "Best ranks for %s    /    Change your purse after choosing a night" % g.DIFFICULTIES[g.level].name)
+	_heading(g, "Choose a Job", g.DIFFICULTIES[g.level].name)
 	for j in 3:
 		var r := _row(g, j, 4)
 		var x := r.get_center().x
@@ -257,9 +252,7 @@ static func _jobs(g) -> void:
 		for i in 2: _gem(g, Vector2(x - 82 + i * 50, 392), j * 2 + i, 16, bool(g.book.mask(j) & (1 << i)))
 		if g.book.clasp(j): _star(g, Vector2(x - 57, 392), 7, GOLD)
 		_label(g, x + 61, 399, "BEST   " + best.get("rank", "—"), 17, GOLD)
-		var brief := ["Lure a guard off the door.", "Time the peacock's sweep.", "Mind the Auditor's appetite."]
-		_label(g, x, 431, brief[j] if unlocked else "LOCKED   /   Escape", 15, IVORY)
-		_label(g, x, 453, ("Par %d s" % g.book.par(j)) if unlocked else JOBS[j-1] + " with either jewel.", 15, SILVER, 270)
+		_label(g, x, 449, "Par %d s" % g.book.par(j) if unlocked else "LOCKED", 16, SILVER)
 
 static func _records(g) -> void:
 	var rows := []
@@ -274,9 +267,9 @@ static func _records(g) -> void:
 		if grade > worst or (grade == worst and entry.best.get("score", 0) < rows[target].best.get("score", 0)):
 			worst = grade
 			target = j
-	var summary := "Escape all three nights with this purse for a grade"
+	var summary := ""
 	if worst < 4: summary = "%s    ·    %d / 30,000" % ["SABC"[worst], total]
-	_heading(g, "Best collection", g.DIFFICULTIES[g.level].name + "     /     " + summary)
+	_heading(g, "Records", g.DIFFICULTIES[g.level].name + ("     /     " + summary if worst < 4 else ""))
 	for j in 3:
 		var r: Dictionary = rows[j]
 		var x := 196 + j * 316
@@ -299,9 +292,7 @@ static func _records(g) -> void:
 			var t: float = r.fastest[i + 1]
 			g.text(Vector2(x - 121, 357 + i * 27), STONES[j*2+i] if i < 2 else "Both jewels", 15, IVORY, false)
 			_label(g, x + 85, 357 + i * 27, "%.2f s" % t if t else "—", 15, SILVER)
-	var next: String = "Next mark: " + JOBS[target] if total < 30000 else "A perfect collection."
-	if g.best > 0: next += "     /     Legacy Glass Wing: %d of 7 in %.2f s" % [g.best, g.best_time]
-	_label(g, 512, 476, next, 17, GOLD)
+	if g.best > 0: _label(g, 512, 476, "Glass Wing (legacy)   %d/7   %.2f s" % [g.best, g.best_time], 16, GOLD)
 
 static func _catalogue(g) -> void:
 	var ending: bool = g.status == "ending"
@@ -311,13 +302,12 @@ static func _catalogue(g) -> void:
 		for i in 2: count += int(bool(g.book.mask(j) & (1 << i)))
 		clasps += int(g.book.clasp(j))
 	var complete := count == 6
-	var donor := "Original owners" if complete else "Gift of the Founder"
-	_heading(g, "Opening night" if ending else "The Permanent Collection", "%s     /     %d of 6 recovered     /     %d of 3 clasps" % [donor, count, clasps])
-	if clasps == 3: _frame(g, Rect2(29, 98, 966, 295), GOLD)
+	_heading(g, "Opening night" if ending else "The Permanent Collection", "%d/6 jewels     %d/3 clasps" % [count, clasps])
+	if clasps == 3: _frame(g, Rect2(29, 98, 966, 266), GOLD)
 	for j in 3:
 		var x := 196 + j * 316
 		var mask: int = g.book.mask(j)
-		var panel := Rect2(x - 149, 111, 298, 268)
+		var panel := Rect2(x - 149, 111, 298, 240)
 		g.draw_rect(panel, Color("461c2a") if ending else PANEL)
 		_frame(g, panel, GOLD if g.book.clasp(j) else BRASS)
 		_label(g, x, 144, JOBS[j], 20)
@@ -330,18 +320,13 @@ static func _catalogue(g) -> void:
 			g.draw_arc(p, 43, 0, TAU, 56, BRASS, 1, true)
 			_gem(g, p, id, 29, not recovered if ending else recovered)
 			_label(g, p.x, 286, STONES[id], 15, IVORY, 132)
-			_label(g, p.x, 308, OWNERS[id] if recovered else "Sealed", 14, GOLD if recovered else SILVER)
+			if recovered: _label(g, p.x, 308, OWNERS[id], 14, GOLD)
 		if g.book.clasp(j):
 			g.draw_line(Vector2(x-25, 220), Vector2(x+25, 220), GOLD, 3)
 			_star(g, Vector2(x, 220), 12, GOLD)
-		var note := ["Loan. Three days.", "Return by opening night.", "Receipt signed by the Founder."]
-		_label(g, x, 349, note[j] if mask else "Catalogue card sealed", 15, SILVER)
 	if ending:
-		_label(g, 512, 426, "The Founder lifts the silk. Six velvet hollows. " + ("All empty." if complete else "%d still occupied." % (6 - count)), 19)
 		_label(g, 512, 463, "An accurate inventory, at last.", 24, GOLD)
-	else:
-		_label(g, 512, 424, "Six names restored. The Founder's plaque has gone missing." if complete else "Escape with a jewel to uncover its owner's name.", 19)
-		_label(g, 512, 459, "Gold edition   ·   All three settings paired" if clasps == 3 else "Bring both jewels home in one escape to earn that night's clasp.", 16, GOLD)
+	elif complete: _label(g, 512, 450, "The Founder’s plaque has gone missing.", 20, GOLD)
 
 # Keep the arrest card in the half opposite Cordelia. The last view stays
 # frozen under it, including the actual cone or fan that caught her.
@@ -371,10 +356,8 @@ static func _caught(g) -> void:
 	g.draw_rect(panel, INK)
 	_frame(g, panel)
 	g.draw_portrait(Vector2(232, y + 98), 66, "awe")
-	_label(g, 574, y + 50, "Caught", 34, GOLD)
-	_label(g, 574, y + 84, g.cause, 20, IVORY, 520)
-	var advice := ["Throw a coin beyond the doorway to draw the guard out.", "Let the last feather pass before crossing.", "Try tossing a coin outside the Auditor's jurisdiction."]
-	_label(g, 574, y + 116, advice[g.job], 16, SILVER, 520)
+	_label(g, 574, y + 66, "Caught", 34, GOLD)
+	_label(g, 574, y + 106, g.cause, 20, IVORY, 520)
 
 static func _edition(g) -> void:
 	var card: Dictionary = g.report
@@ -401,8 +384,7 @@ static func _edition(g) -> void:
 	g.draw_line(Vector2(302, 178), Vector2(302, 444), INK, 1)
 	if practice:
 		g.draw_portrait(Vector2(621, 275), 84, "relief")
-		_label(g, 621, 397, "Practice is off the record.", 23, INK)
-		_label(g, 621, 428, "Choose a job to start your collection.", 17, INK)
+		_label(g, 621, 405, "Unranked", 23, INK)
 		return
 	var lines := ["Recovered", "Discretion", "Expenses", "Time"]
 	var details := ["3,000 per jewel", "Close calls: %d" % card.calls, "%d thrown · 2 free" % card.throws, "%.2f s · par %d s" % [card.seconds, g.book.par(g.job)]]
