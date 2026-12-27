@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Capture the same scenes used in the player guide. Run after make game.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+godot=${GODOT_BIN:-.cache/godot/Godot_v4.7.1-stable_linux.x86_64}
+shots=(title locked jobs difficulty practice-aim practice-heist practice-recovery caught floor0 floor1 floor2 edition rank-s records collection)
+mkdir -p dist
+profile=$(mktemp -d "$PWD/dist/screens.XXXXXXXX")
+trap 'rm -rf -- "$profile"' EXIT
+touch "$profile/start"
+export XDG_DATA_HOME="$profile"
+for suite in screens campaign; do
+  "$godot" --audio-driver Dummy --accessibility disabled --path . --resolution 1280x720 --script "tests/$suite.gd" 2>&1 | tee "$profile/$suite.log"
+  if grep -qE 'ERROR:|^FAIL ' "$profile/$suite.log"; then exit 1; fi
+done
+for name in "${shots[@]}"; do
+  if [[ ! -s dist/$name.png || ! dist/$name.png -nt $profile/start ]]; then
+    printf 'Missing fresh capture: %s\n' "$name" >&2
+    exit 1
+  fi
+done
+for name in "${shots[@]}"; do cp "dist/$name.png" artifacts/; done

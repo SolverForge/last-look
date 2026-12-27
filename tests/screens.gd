@@ -1,4 +1,4 @@
-extends "res://tests/harness.gd"
+extends "res://tests/routes.gd"
 
 # Run with a graphical Godot build. Captures are from the live canvas.
 func snap(label: String) -> void:
@@ -12,8 +12,38 @@ func run() -> void:
 	await fresh({})
 	g.screen("title")
 	await snap("title")
+	g.choose(1)
+	await settle()
+	g.key(KEY_SHIFT)
+	g.aim = g.practice_cue()[0]
+	await snap("practice-aim")
+	g.key(KEY_SPACE)
+	g.aim = Vector2.ZERO
+	var opened := false
+	for frame in 480:
+		await tick()
+		var cue: Array = g.practice_cue()
+		if not cue.is_empty() and cue[1].begins_with("Door clear"):
+			opened = true
+			await snap("practice-heist")
+			break
+	check(opened, "practice lure opens the west door")
+	g.begin(true)
+	await settle()
+	for frame in 240:
+		await tick(g.p.direction_to(g.guards[1]))
+		if g.warned:
+			await snap("practice-recovery")
+			break
+	check(g.warned and g.status == "play", "practice close call")
+	for frame in 120:
+		if g.status != "play": break
+		await tick(g.p.direction_to(g.guards[1]))
+	check(g.status == "caught", "watch catches the runner")
+	await snap("caught")
+	g.screen("title")
 	g.choose(0)
-	await snap("jobs")
+	await snap("locked")
 	g.choose(0)
 	await snap("difficulty")
 	for j in 3:
@@ -36,9 +66,9 @@ func run() -> void:
 		g.key(KEY_ESCAPE)
 		g.choose(3)
 	g.screen("records")
-	await snap("records")
+	await snap("empty-records")
 	g.screen("collection")
-	await snap("collection")
+	await snap("empty-collection")
 	g.queue_free()
 	await create_timer(0.35).timeout # let the audio mixer release queued WAV streams
 	quit(1 if failed else 0)

@@ -1,64 +1,140 @@
 # Last Look
 
-<div align="center">
-  <img src="assets/mascot/mascot.png" width="220" alt="The Last Look watchman: a museum guard whose face is the gold coin you throw" />
-</div>
+Cordelia has three nights to steal six jewels. The museum has three guards and a scheduling solver. You have a pocketful of coins.
 
-Cordelia is in a museum after hours. Three nights, six jewels, one very embarrassed founder. The night watch is planned by SolverForge, and the only way in is to make it plan the door open.
+![Cordelia enters the Glass Wing beneath the brass compass. Two guards hold the jewel rooms and a third patrols the rotunda.](artifacts/floor0.png)
 
-https://github.com/user-attachments/assets/dcb0f041-9af6-4e5b-9a4e-a8fdecf45260
-
-![Seed Round: Cordelia works the main hall while the watch holds its posts](artifacts/practice-heist.png)
-
-## The Permanent Collection
-
-Take either jewel to the street and press E to open the next job. Bring both home in one run to earn a clasp. **Practice** never changes your records.
-
-1. **The Glass Wing.** Lure a guard past a doorway, then slip behind him. Watch where his replacement is coming from.
-2. **The Winter Garden.** Cross behind the Clockwork Peacock’s sweeping fan. Stone cuts off its view. Coins do not impress it.
-3. **The Founder’s Ball.** The Auditor values reachable coin sounds at 150% of the normal reward. Try a landing on the far side of a detour.
-
-The Morning Edition awards 3,000 points per stone. Discretion starts at 2,000 and loses 400 per close call. Expenses start at 1,000 and lose 250 per throw after the second. Time starts at 1,000 and loses 50 per complete three-second beat over par. No category goes negative. S needs 9,500 and no close calls; A needs 8,500; B needs 6,500; any other escape earns C. Skip the tally with Enter; press again to confirm.
-
-Records are local to each job and purse. `user://campaign.cfg` stores the collection separately from the legacy `user://record.cfg` audio and haul. The best collection combines your best escapes, not necessarily from the same sitting.
-
-## What SolverForge decides
-
-Every 3 seconds SolverForge re-plans all three guards at once, choosing the plan worth the most points. Each guard walks to one stop - a checkpoint or a coin he heard land:
-
-- **Rooms go stale.** Entering a room pays its weight times the beats since anyone was last seen there: the Vault 14, the Emerald room 11, the main hall and rotunda 2 each. The guards always weigh the room that has waited the longest.
-- **A coin is worth 60, 40, then 20** on three beats. Whoever can reach it cheapest walks for it; guards more than two hops away, or out of earshot, never consider it at all.
-- **A found coin is evidence.** The guard who reaches it bags it and radios it in: that room draws extra watch for the rest of the run and every later coin pays half, because the watch no longer buys a sound on faith. Luring the guards out of the room you are robbing closes the door behind you.
-- **Walking costs a point a hop**, and two guards never share a stop.
-
-Two guards start pinned to the jewel rooms, and the rooms they leave go stale fast - so the solver is always weighing a door against a noise.
+**Choose a Job** starts the campaign. **Practice** puts you beside the first guarded door with ten coins and no entry in the record book.
 
 ## Play
 
-Run `./play` with Godot 4.7 and Rust installed, or launch `LastLook` from the extracted Linux package (`make install` puts it on your PATH). Windows: run the MSI installer from the release page — it installs the game with a Start Menu shortcut and its own icon. The default window is 1920×1080.
+- **Linux archive:** extract the whole archive and run `./LastLook` inside `last-look/`. Keep the `.pck` and `liblast_look.so` beside the executable.
+- **Windows:** run the MSI from [Releases](https://github.com/SolverForge/last-look/releases), then open **Last Look** from Start.
+- **Current campaign:** these screenshots show `master`. If an older package opens on **Start heist** instead of **Choose a Job**, [build the current checkout](#build-and-update-on-linux).
 
-**Practice** puts Cordelia beside the west gallery with ten coins. Press Shift to sneak, then click the suggested landing spot or choose your own. The doorway cue watches the guards themselves: wait until the guard moves and the cones clear, cross with WASD, hold E at the emerald, then return to the street. **Choose a Job** drops the cues and starts you already sneaking.
+| Action | Controls |
+| --- | --- |
+| Move | WASD or arrow keys |
+| Toggle sneak / run | Shift |
+| Throw a coin | Aim with the mouse and click, or Tab through posts, adjust with I/J/K/L and press Space |
+| Steal / escape | Hold E beside a jewel. Press E at the street exit with at least one jewel. |
+| Pause / adjust audio | Esc, then **Sound** for separate music and effects levels |
+| Skip the newspaper tally / confirm | Enter once / Enter again |
 
-**Shift toggles stealth.** Running is faster. Your heels echo on the marble, nearby guards turn toward the last step they actually heard, and the faint area around each guard shows where they can spot a runner even outside their cone. Walls block sight and footfall alerts. Sneaking quiets Cordelia’s steps and removes that near-field visibility; crossing a cone or touching a guard is still dangerous. Her portrait and stance change with the toggle.
+## The Permanent Collection
 
-![The runway picker: ten, seven or five coins, easiest first](artifacts/difficulty.png)
+![Choose a Job after three escapes, with a different best rank on each poster](artifacts/jobs.png)
 
-![Aiming the first throw from the west hall](artifacts/practice-aim.png)
+Escape with **either** jewel to open the next job. Bring both home in the **same run** for a clasp. You can fill a pair of catalogue slots on separate visits, but the clasp is for doing it in one trip.
 
-The first screenshot shows the cyan guard out of the doorway. Wait too long and the watch can close it again, as in the frame below. The extra coins let you make another opening.
+Pick a purse for each attempt: **Venture Funded** gives you ten coins, **Seed Round** seven, and **Bootstrapped** five. A ranked heist starts with Cordelia already sneaking.
 
-![Sneak past the watch: caught in the cone, Shift breaks the stare](artifacts/practice-recovery.png)
+<details>
+<summary>Title screen, first visit and purse selection</summary>
 
-Footsteps turn heads; coins change assignments. The watch can track three coin sounds at once. A fourth replaces the oldest, so ten throws give you room to recover rather than ten simultaneous distractions.
+![Last Look title menu with Cordelia and the watchman](artifacts/title.png)
+![The first visit: the Glass Wing is open and the other two jobs are locked](artifacts/locked.png)
+![The Glass Wing difficulty menu with three purses](artifacts/difficulty.png)
 
-Move with WASD or the arrows. Aim with the mouse and click to throw; a crossed landing ring means the throw is blocked. Tab cycles posts, I/J/K/L fine-tune your aim and Space throws. Hold E beside a jewel to lift it, then use E at the street exit. Escape pauses. Music and effects have separate volume settings under Sound.
+</details>
 
-## Verification
+### I · The Glass Wing — 60 seconds to par
 
-- `make game` runs the headless suites on Linux; `godot --path . --script tests/screens.gd` captures the campaign screens into `dist/` with a graphical renderer.
+The Emerald is west. The Last Look diamond is north. In Practice, press Shift and aim for the gold ring. A crossed landing ring means the throw is blocked. Aim for clear floor, not the top of a case.
 
-- `cargo test --release --locked` compares watch assignments against exhaustive search on seeded nights.
-- `godot --headless --path . --script tests/heist.gd` exercises both theft routes with and without a decoy, plus mouse and keyboard throws.
-- `tools/package` builds the Linux archive with the native library and notices; it needs matching Godot export templates.
+| Draw the guard away | Cross when the doorway clears |
+| --- | --- |
+| ![Aiming the first throw from the west hall](artifacts/practice-aim.png) | ![The west guard leaves his post and the doorway cue changes to Door clear](artifacts/practice-heist.png) |
+
+**Footsteps turn heads. Coins change assignments.** Running makes your heels audible and lets a nearby guard spot you outside his cone. Sneaking removes that extra risk. It won’t hide you inside a cone. Break sight before the warning ring fills. Touching a guard ends the run immediately.
+
+<details>
+<summary>What a close call looks like</summary>
+
+![Cordelia running into the blue guard’s view as the close-call warning appears](artifacts/practice-recovery.png)
+![The capture screen identifies the guard who spotted her](artifacts/caught.png)
+
+</details>
+
+### II · The Winter Garden — 75 seconds to par
+
+![The Winter Garden with its orchid beds, fountain and Clockwork Peacock](artifacts/floor1.png)
+
+The Moon Pearl is in the northwest glasshouse. The Sun Opal is behind the east gate. The **Clockwork Peacock** sweeps the court between them. Let the fan pass, then follow its trailing edge. A solid partition cuts off the beam. A coin buys you precisely nothing from a mechanical bird.
+
+### III · The Founder’s Ball — 90 seconds to par
+
+![The Founder’s Ball with banquet tables, a grand piano and two guarded suites](artifacts/floor2.png)
+
+The Black Star and the Regent’s Eye sit in opposite suites. The Peacock is back, and **the Auditor** values a reachable coin sound at one and a half times the usual reward. Give him a long way around a sofa. Low furniture blocks feet, not sight, so don’t count on the supper service for cover.
+
+## The Morning Edition
+
+![A two-jewel escape from the Founder’s Ball: two throws, no close calls and 10,000 points](artifacts/rank-s.png)
+
+| Category | Points |
+| --- | ---: |
+| Recovered | 3,000 per jewel |
+| Discretion | 2,000 less 400 per close call |
+| Expenses | 1,000 less 250 per throw after the first two |
+| Time | 1,000 less 50 per complete three seconds over par |
+
+No category goes below zero. **S** requires at least 9,500 and no close calls. **A** starts at 8,500, **B** at 6,500. Every other escape earns **C**. A single stone is enough to advance, but even a perfect one-stone escape tops out at B.
+
+Records are separate for each job and purse. A better rank wins, then a higher score, fewer throws and finally a faster time. The three best cards for a purse can come from different sittings. The catalogue keeps the jewels and clasps across purses.
+
+<details>
+<summary>A one-stone escape, the record book and the collection</summary>
+
+![The Emerald, three coins thrown and no close calls: 6,750 points](artifacts/edition.png)
+![Bootstrapped records for three escapes worth 26,350 points in total](artifacts/records.png)
+![The catalogue after the same escapes: five jewels and two clasps](artifacts/collection.png)
+
+</details>
+
+## How the watch works
+
+Every three seconds [SolverForge](https://github.com/SolverForge) assigns all three guards together. No two guards can take the same stop. The nearest guard need not be the one who answers a coin: leaving his door may cost the watch more than sending someone else.
+
+- **Rooms:** a check pays the room’s weight times one plus the number of missed beats, capped at five missed beats. The two jewel rooms weigh 14 and 11; the two public areas weigh 2 each.
+- **Coins:** a fresh sound pays 60, then 40, then 20. Walking costs a point per hop. A guard won’t take a route longer than two hops. The watch tracks three sounds at once; a fourth replaces the oldest.
+- **Evidence:** a guard who reaches a coin bags it. That sound stops paying, its room gains eight points per check for the run, and subsequent lures pay half. Think about where you want the guards **on the way out**.
+
+## Music
+
+The Rust synthesizer renders four original stereo loops at 44.1 kHz. The menu plays *Night in the Glass Wing*. *Vault Run* pairs electric bass and clavinet in the first heist. *Under Glass* puts harp and flute in 6/8 in the garden. *The Last Receipt* gives the ballroom a 3/4 waltz with an early second beat. Pause keeps the current piece playing quietly. Coin and warning cues briefly lower the music.
+
+## Build and update on Linux
+
+With a current stable Rust toolchain, Git, Make, curl and unzip on x86-64 Linux:
+
+```sh
+git clone https://github.com/SolverForge/last-look.git
+cd last-look
+make godot-editor
+GODOT_BIN="$PWD/.cache/godot/Godot_v4.7.1-stable_linux.x86_64" ./play
+```
+
+If Godot 4.7 is already on `PATH` as `godot` or `godot4`, `./play` is enough. To refresh an existing native install, close the game and run these commands from your `master` checkout:
+
+```sh
+git pull --ff-only
+make install
+~/.local/bin/last-look
+```
+
+`make install` rebuilds the package and replaces the copy in `~/.local/share/last-look`. `make run` reuses an existing export. Pulling source alone does not update that export or an installed launcher.
+
+Progress lives in Godot’s `user://campaign.cfg`; sound settings and the legacy haul live in `user://record.cfg`. On Linux the default save directory is `~/.local/share/godot/app_userdata/Last Look/`.
+
+## Verification and captures
+
+```sh
+cargo test --release --locked
+make game
+bash tools/screenshots
+```
+
+The Rust tests compare guard assignments with exhaustive search and check the rendered scores. `make game` runs the Godot suites, including movement, evidence, unlocks, scoring, music and escape routes. The screenshot command needs a graphical display and the cached editor from `make godot-editor` or an explicit `GODOT_BIN`. It runs Practice and a three-job campaign with a disposable profile, then refreshes `artifacts/` from the live canvas. `make package` produces `dist/last-look-linux-x86_64.tar.gz` with this guide and its images.
 
 Code: Apache-2.0. Shared geometry retains the Grim Delver MIT notice. Asset notices are in `assets/`. Cordelia is a SolverForge character; her overhead sprite was drawn for this game.

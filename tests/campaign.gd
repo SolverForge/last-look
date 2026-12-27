@@ -57,8 +57,19 @@ func run() -> void:
 			if g.status != "escaped": break
 			g.key(KEY_ENTER)
 			check(g.status == "escaped", "first press skips tally only")
+			if j == 2 and DisplayServer.get_name() != "headless":
+				g.queue_redraw()
+				await RenderingServer.frame_post_draw
+				check(root.get_texture().get_image().save_png("res://dist/rank-s.png") == OK, "rank-s")
 			g.key(KEY_ENTER)
 		check(g.status == "ending", "campaign concludes at the catalogue")
+		if DisplayServer.get_name() != "headless":
+			for page in ["ending", "collection", "records", "jobs"]:
+				g.screen(page)
+				g.screen_age = 2.0
+				g.queue_redraw()
+				await RenderingServer.frame_post_draw
+				check(root.get_texture().get_image().save_png("res://dist/" + page + ".png") == OK, page)
 		var attempts: int = g.book.record(0,2).attempts
 		g.begin(true)
 		g.finish(false)
