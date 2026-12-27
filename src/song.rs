@@ -1,6 +1,6 @@
-//! After hours in the Glass Wing, in the demoscene's way: two scores rendered
-//! once into stereo buffers, written as absolute score positions on paper, and
-//! looped for as long as the museum stays dark.
+//! Four stereo loops: lobby, Glass Wing, Winter Garden and Founder's Ball.
+//! The garden's compound meter and the ballroom's waltz share the heist's
+//! repeated-note leap. Their arrangements live in `suites`.
 //!
 //! Every note is a band-limited partial stack, doubled a few cents against
 //! itself, run through a resonant state-variable low-pass - so each voice has
@@ -22,8 +22,10 @@ use std::f32::consts::TAU;
 pub const SAMPLE_RATE: u32 = 44100;
 const SR: f32 = SAMPLE_RATE as f32;
 
+mod suites;
+
 pub fn tracks() -> usize {
-    2
+    4
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -40,6 +42,10 @@ enum Voice {
     Bass,
     /// Chip lead: square-ish, odd harmonics, bright.
     Chip,
+    Harp,
+    Flute,
+    Strings,
+    Reed,
 }
 use Voice::*;
 
@@ -126,6 +132,70 @@ const TONES: fn(Voice) -> Tone = |v| match v {
         cutoff: 420.0,
         q: 0.5,
         level: 0.30,
+    },
+    Harp => Tone {
+        attack: 0.003,
+        release: 0.65,
+        hold_scale: 0.65,
+        decay_pow: 1.65,
+        partials: &[
+            (1.0, 1.0),
+            (2.0, 0.43),
+            (3.01, 0.21),
+            (5.02, 0.11),
+            (7.04, 0.04),
+        ],
+        detune: 1.8,
+        cutoff: 2950.0,
+        q: 0.85,
+        level: 0.25,
+    },
+    Flute => Tone {
+        attack: 0.055,
+        release: 0.19,
+        hold_scale: 0.94,
+        decay_pow: 0.35,
+        partials: &[(1.0, 1.0), (2.0, 0.15), (3.0, 0.07)],
+        detune: 3.2,
+        cutoff: 1750.0,
+        q: 0.95,
+        level: 0.23,
+    },
+    Strings => Tone {
+        attack: 0.061,
+        release: 0.24,
+        hold_scale: 0.96,
+        decay_pow: 0.34,
+        partials: &[
+            (1.0, 1.0),
+            (2.0, 0.57),
+            (3.0, 0.32),
+            (4.0, 0.22),
+            (5.0, 0.17),
+            (6.0, 0.12),
+            (7.0, 0.09),
+        ],
+        detune: 9.0,
+        cutoff: 2200.0,
+        q: 0.92,
+        level: 0.19,
+    },
+    Reed => Tone {
+        attack: 0.022,
+        release: 0.11,
+        hold_scale: 0.9,
+        decay_pow: 0.48,
+        partials: &[
+            (1.0, 1.0),
+            (2.0, 0.08),
+            (3.0, 0.47),
+            (5.0, 0.22),
+            (7.0, 0.07),
+        ],
+        detune: 2.0,
+        cutoff: 1800.0,
+        q: 0.81,
+        level: 0.21,
     },
     Chip => Tone {
         attack: 0.003,
@@ -647,6 +717,16 @@ fn vault_run() -> Vec<u8> {
 
 /// Clamp to full scale and write interleaved 16-bit little-endian PCM.
 fn bake(m: &mut Paper) -> Vec<u8> {
+    // Delay and room tails may still carry DC at the cut. Taper only
+    // the boundary samples; never shorten the bar to force a zero crossing.
+    let last = m.buf.len() - 1;
+    for i in 0..441 {
+        let ramp = i as f32 / 441.0;
+        for channel in 0..2 {
+            m.buf[last - i][channel] *= ramp;
+            m.buf[i][channel] *= (ramp * 10.0).min(1.0);
+        }
+    }
     let mut out = Vec::with_capacity(m.buf.len() * 4);
     for frame in &m.buf {
         for c in frame {
@@ -659,8 +739,10 @@ fn bake(m: &mut Paper) -> Vec<u8> {
 /// The looped stereo score of track `which` as interleaved 16-bit PCM.
 pub fn pcm(which: usize) -> Vec<u8> {
     match which {
-        0 => marble(),
-        _ => vault_run(),
+        1 => vault_run(),
+        2 => suites::glasshouse(),
+        3 => suites::audit(),
+        _ => marble(),
     }
 }
 
@@ -669,9 +751,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn both_tracks_render_and_loop() {
+    fn stereo_scores_have_distinct_openings_and_quiet_seams() {
+        let mut openings = Vec::new();
         for t in 0..tracks() {
             let data = pcm(t);
+            assert_eq!(data.len(), [1512000, 641455, 1323000, 1323000][t] * 4);
+            assert_eq!(&data[..4], &[0; 4]);
+            assert_eq!(&data[data.len() - 4..], &[0; 4]);
+            let opening = data[..4096].to_vec();
+            assert!(!openings.contains(&opening));
+            openings.push(opening);
             assert!(!data.is_empty(), "track {t} rendered no audio");
             assert_eq!(data.len() % 4, 0, "track {t} is not whole frames");
             // A silent loop is a bug: the score must actually sound.

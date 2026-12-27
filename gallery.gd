@@ -287,7 +287,9 @@ func nearest_open_slot() -> int:
 
 # ---------------------------------------------------------------- lifecycle
 var music: Array[AudioStreamPlayer] = []
-var track_gain := [1.0, 1.0]
+# Match the four unscaled stereo renders to -19 LUFS before user volume.
+const TRACK_GAIN := [0.582, 0.372, 0.468, 0.468]
+var cue_time := 0.0
 
 func _ready() -> void:
 	RenderingServer.set_default_clear_color(Color("0b141b"))
@@ -750,6 +752,7 @@ func footfall() -> void:
 func chirp(hz: float, seconds: float) -> void:
 	if volumes[1] <= 0:
 		return
+	cue_time = maxf(cue_time, seconds + 0.18)
 	var wav := AudioStreamWAV.new()
 	wav.mix_rate = 16000
 	wav.format = AudioStreamWAV.FORMAT_8_BITS
@@ -1247,21 +1250,20 @@ func draw_avatar(c: Vector2,r: float) -> void:
 	draw_polygon(shape,top,uv,PORTRAITS[mood_i])
 	draw_arc(c,r+1,0,TAU,64,OK_GREEN if stealth else GOLD,1.4,true)
 
-## Two demoscene scores: the nocturne for the museum at rest, the run for the
-## heist. They crossfade by screen; the pause ducks whichever one is on.
+## Keep the current room under pause and its sound settings.
 func music_mix(dt: float) -> void:
-	var want := 0
-	if status == "play" or status == "pause" or (status == "sound" and return_to == "pause"):
-		want = 1
-	var duck := 0.35 if status == "pause" else 1.0
+	var paused := status == "pause" or (status == "sound" and return_to == "pause")
+	var want := job + 1 if status == "play" or paused else 0
+	cue_time = maxf(0.0, cue_time - dt)
+	var duck := 0.35 if paused else 1.0 - 0.38 * clampf(cue_time / 0.22,0,1)
 	for i in music.size():
-		var target: float = volumes[0] * track_gain[i] * (duck if i == want else 0.0)
-		var goal := linear_to_db(maxf(target, 0.0001))
-		music[i].volume_db = move_toward(music[i].volume_db, goal, dt * 30.0)
-		if i == want and not music[i].playing and target > 0.01:
-			music[i].play()
-		elif i != want and music[i].playing and music[i].volume_db <= -55.0:
-			music[i].stop()
+		var player := music[i]
+		var target: float = volumes[0] * TRACK_GAIN[i] * (duck if i == want else 0.0)
+		if i == want and not player.playing and target > 0.0: player.play()
+		var now := db_to_linear(player.volume_db)
+		var speed := 32.0 if cue_time > 0 and target < now else 7.0
+		player.volume_db = linear_to_db(maxf(0.00001, lerpf(now,target,1.0-exp(-speed*dt))))
+		if i != want and player.playing and player.volume_db <= -55.0: player.stop()
 
 func menu_hit(at: Vector2) -> int:
 	if status not in ["pause", "sound"]: return CampaignUI.hit(self, at)

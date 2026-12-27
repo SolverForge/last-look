@@ -170,7 +170,7 @@ impl NightWatch {
     }
 
     /// Track `which` of the looped soundtrack: interleaved 16-bit little-endian
-    /// stereo PCM. Track 0 plays at rest, track 1 during the heist.
+    /// stereo PCM. Track 0 is the lobby; jobs use tracks 1 through 3.
     #[func]
     fn song_pcm(&self, which: i32) -> PackedByteArray {
         PackedByteArray::from(song::pcm(which.max(0) as usize).as_slice())
